@@ -427,7 +427,7 @@
 
     // Hạn sử dụng Voucher (HSD)
     const DAY_MS = 24 * 60 * 60 * 1000;
-    const VOUCHER_HSD_7_DAYS = 7;   // EOTS & Target Shift & Quiz Live: 7 ngày
+    const VOUCHER_HSD_7_DAYS = 7;   // EOTS, Target Shift & Quiz Live: 7 ngày
     const VOUCHER_HSD_30_DAYS = 30; // Đổi Quà Trứng, Chuyên Cần Giờ Công, EOTM & EOTQ: 30 ngày
 
     // 3 Ca làm việc chuẩn
@@ -441,46 +441,31 @@
       '2028-Q1', '2028-Q2', '2028-Q3', '2028-Q4'
     ];
 
-    // Định nghĩa siêu dữ liệu cấp bậc nhân sự
     const ROLE_META = {
-      admin: {
-        label: 'Admin Toàn Quyền',
-        short: 'ADMIN',
-        badge: 'bg-rose-100 text-rose-900 border-rose-300'
-      },
-      store_manager: {
-        label: 'Cửa Hàng Trưởng (CHT)',
-        short: 'CHT',
-        badge: 'bg-purple-100 text-purple-900 border-purple-300'
-      },
-      shift_manager: {
-        label: 'Quản Lý Vận Hành (QL)',
-        short: 'QL',
-        badge: 'bg-sky-100 text-sky-900 border-sky-300'
-      },
-      gel: {
-        label: 'GEL (Guest Experience Leader)',
-        short: 'GEL',
-        badge: 'bg-teal-100 text-teal-900 border-teal-300'
-      },
-      crew_trainer: {
-        label: 'Crew Trainer (CT)',
-        short: 'CT',
-        badge: 'bg-indigo-100 text-indigo-900 border-indigo-300'
-      },
-      staff: {
-        label: 'Crew / Nhân Viên',
-        short: 'NV',
-        badge: 'bg-amber-100 text-amber-900 border-amber-300'
-      }
+      admin: { label: 'Admin Toàn Quyền', short: 'ADMIN', badge: 'bg-rose-100 text-rose-900 border-rose-300' },
+      store_manager: { label: 'Cửa Hàng Trưởng (CHT)', short: 'CHT', badge: 'bg-purple-100 text-purple-900 border-purple-300' },
+      shift_manager: { label: 'Quản Lý Vận Hành (QL)', short: 'QL', badge: 'bg-sky-100 text-sky-900 border-sky-300' },
+      gel: { label: 'GEL (Guest Experience Leader)', short: 'GEL', badge: 'bg-teal-100 text-teal-900 border-teal-300' },
+      crew_trainer: { label: 'Crew Trainer (CT)', short: 'CT', badge: 'bg-indigo-100 text-indigo-900 border-indigo-300' },
+      staff: { label: 'Crew / Nhân Viên', short: 'NV', badge: 'bg-amber-100 text-amber-900 border-amber-300' }
     };
 
-    // 3 Tiêu chí Chấm Ca & Xét EOTS mặc định
     const DEFAULT_SHIFT_CRITERIA = [
       'Hospitality (Chủ động chào hỏi nụ cười, phục vụ tận tâm theo Focus nhà hàng)',
       'Chuyên cần & Giờ giấc (Đi về đúng giờ đạt tối đa; Trễ/Về sớm 0đ; Sick-no/No-show loại EOTS)',
       'Teamwork & Support (Ở lại support hoặc chủ động hỗ trợ đồng đội giờ cao điểm)'
     ];
+
+    const DEFAULT_FAIRNESS_CONFIG = {
+      eotmMinShiftsPT: 10,
+      eotmMinShiftsFT: 20,
+      eotqStandardShifts: 60,
+      eotqMinShiftsPT: 35,
+      eotqMinShiftsFT: 65,
+      eotqMinPunctualRate: 100,
+      ptChickenMultiplier: 1.45,
+      extraRuleNote: 'Không dính Sick-no / No-show trong kỳ xét duyệt'
+    };
 
     const cloudSyncState = {
       status: 'unconfigured',
@@ -507,7 +492,6 @@
       return Boolean(user && (isManagerOrAbove(user) || user.role === 'gel'));
     }
 
-    // Kiểm tra danh hiệu EOTM (1 tháng) và EOTQ (3 tháng = 1 Quý) còn hạn gắn trên Gà
     function getActiveChickenTitles(user) {
       if (!user || !appState) return { eotm: null, eotq: null };
       const now = Date.now();
@@ -753,6 +737,7 @@
       activeTab: 'my_farm',
       periodType: 'quarter',
       periodValue: getQuarterFromDate(getTodayISO()),
+      leaderboardView: 'current',
       rankRoleFilter: 'all',
       wardrobeSlot: 'all',
       wardrobePreviewLevel: null,
@@ -771,6 +756,7 @@
       selectedEotmVoucherId: null,
       selectedEotqVoucherId: null,
       selectedTargetShiftUserIds: [],
+      targetShiftSelectedShift: SHIFT_OPTIONS[0],
       tsUserSearch: '',
       eotmMonth: getMonthFromDate(getTodayISO()),
       eotqQuarter: getQuarterFromDate(getTodayISO()),
@@ -778,9 +764,7 @@
       activeMiniGame: 'flappy',
       selectedDifficulty: 'normal',
       gachaRolling: false,
-      gachaLastResult: null,
-      leaderboardView: 'current',
-      justAwardedEotq: null
+      gachaLastResult: null
     };
 
     // ==================== HÀM TIỆN ÍCH CHUNG ====================
@@ -813,41 +797,32 @@
       }
     }
 
-    function formatExpiryDateVN(expiresAt) {
-      if (!expiresAt) return '';
-      try {
-        const d = new Date(expiresAt);
-        const day = String(d.getDate()).padStart(2, '0');
-        const mon = String(d.getMonth() + 1).padStart(2, '0');
-        const yr = d.getFullYear();
-        return `${day}/${mon}/${yr}`;
-      } catch (e) {
-        return '';
-      }
+    function formatDateFromTs(ts) {
+      if (!ts) return '';
+      const d = new Date(ts);
+      if (isNaN(d.getTime())) return '';
+      return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
     }
 
-    function getVoucherExpiryMeta(voucher) {
-      const now = Date.now();
-      const defaultDays = (voucher.sourceType === 'eots' || voucher.sourceType === 'target_shift')
-        ? VOUCHER_HSD_7_DAYS
-        : VOUCHER_HSD_30_DAYS;
-      const hsdDays = Number(voucher.hsdDays || defaultDays);
-      let createdAt = Number(voucher.createdAt || 0);
-      if (!createdAt && voucher.date) {
-        const parsed = new Date(voucher.date + 'T00:00:00').getTime();
-        if (!isNaN(parsed)) createdAt = parsed;
+    function getVoucherExpiryMeta(vc) {
+      const hsdDays = Number(vc.hsdDays || ((vc.sourceType === 'eots' || vc.sourceType === 'target_shift') ? VOUCHER_HSD_7_DAYS : VOUCHER_HSD_30_DAYS));
+      let issuedAt = Number(vc.issuedAt || 0);
+      if (!issuedAt && vc.date) {
+        const parsed = new Date(`${vc.date}T00:00:00`).getTime();
+        if (!isNaN(parsed)) issuedAt = parsed;
       }
-      if (!createdAt) createdAt = now;
-      const expiresAt = Number(voucher.expiresAt || (createdAt + hsdDays * DAY_MS));
-      const diffMs = expiresAt - now;
-      const isExpired = diffMs <= 0 && voucher.status === 'available';
-      const daysLeft = Math.max(0, Math.ceil(diffMs / DAY_MS));
+      if (!issuedAt) issuedAt = Date.now();
+      const expiresAt = Number(vc.expiresAt || (issuedAt + hsdDays * DAY_MS));
+      const now = Date.now();
+      const isExpired = vc.status === 'available' && now > expiresAt;
+      const daysLeft = Math.max(0, Math.ceil((expiresAt - now) / DAY_MS));
       return {
         hsdDays,
+        issuedAt,
         expiresAt,
-        expiresDateStr: formatExpiryDateVN(expiresAt),
         isExpired,
-        daysLeft
+        daysLeft,
+        expiresDateStr: formatDateFromTs(expiresAt)
       };
     }
 
@@ -1030,7 +1005,6 @@
     async function createSampleData() {
       const defaultPassHash = await hashPassword('1234');
       const today = getTodayISO();
-      const now = Date.now();
       const d2Obj = new Date();
       d2Obj.setDate(d2Obj.getDate() - 1);
       const d2 = `${d2Obj.getFullYear()}-${String(d2Obj.getMonth() + 1).padStart(2, '0')}-${String(d2Obj.getDate()).padStart(2, '0')}`;
@@ -1053,7 +1027,8 @@
           corn: 30,
           ownedAccessories: ['costume_royal', 'hat_crown', 'back_phoenix', 'aura_dragon'],
           equipped: { costume: 'costume_royal', hat: 'hat_crown', back: 'back_phoenix', aura: 'aura_dragon' },
-          vouchers: []
+          vouchers: [],
+          chickenLevelResetAt: 0
         },
         {
           id: 'u_cht01',
@@ -1072,7 +1047,8 @@
           corn: 25,
           ownedAccessories: ['costume_captain', 'hat_captain', 'neck_tie', 'aura_sparkle'],
           equipped: { costume: 'costume_captain', hat: 'hat_captain', neck: 'neck_tie', aura: 'aura_sparkle' },
-          vouchers: []
+          vouchers: [],
+          chickenLevelResetAt: 0
         },
         {
           id: 'u_ql01',
@@ -1090,7 +1066,8 @@
           corn: 20,
           ownedAccessories: ['costume_captain', 'hat_headset', 'hand_clipboard'],
           equipped: { costume: 'costume_captain', hat: 'hat_headset', hand: 'hand_clipboard' },
-          vouchers: []
+          vouchers: [],
+          chickenLevelResetAt: 0
         },
         {
           id: 'u_ql02',
@@ -1108,7 +1085,8 @@
           corn: 16,
           ownedAccessories: ['neck_tie', 'hand_clipboard'],
           equipped: { neck: 'neck_tie', hand: 'hand_clipboard' },
-          vouchers: []
+          vouchers: [],
+          chickenLevelResetAt: 0
         },
         {
           id: 'u_gel01',
@@ -1126,7 +1104,8 @@
           corn: 16,
           ownedAccessories: ['costume_cashier', 'neck_bow', 'hand_tray', 'aura_heart'],
           equipped: { costume: 'costume_cashier', neck: 'neck_bow', hand: 'hand_tray', aura: 'aura_heart' },
-          vouchers: []
+          vouchers: [],
+          chickenLevelResetAt: 0
         },
         {
           id: 'u_ct01',
@@ -1144,7 +1123,8 @@
           corn: 18,
           ownedAccessories: ['costume_barista', 'hat_captain', 'hand_clipboard'],
           equipped: { costume: 'costume_barista', hat: 'hat_captain', hand: 'hand_clipboard' },
-          vouchers: []
+          vouchers: [],
+          chickenLevelResetAt: 0
         },
         {
           id: 'u_nv01',
@@ -1168,16 +1148,17 @@
               title: 'Voucher EOTS: Combo Bánh & Trà Sữa (<30k)',
               valueVnd: 28000,
               sourceType: 'eots',
-              sourceLabel: 'EOTS Hospitality (30/30đ • +50đ)',
+              sourceLabel: 'EOTS 3 Tiêu Chí (98/100đ • +50đ)',
               date: today,
               shiftLabel: '☀️ Ca Mid',
-              confirmedBy: 'Lê Minh Thảo (QL)',
               hsdDays: VOUCHER_HSD_7_DAYS,
-              createdAt: now,
-              expiresAt: now + VOUCHER_HSD_7_DAYS * DAY_MS,
+              issuedAt: Date.now(),
+              expiresAt: Date.now() + VOUCHER_HSD_7_DAYS * DAY_MS,
+              confirmedBy: 'Lê Minh Thảo (QL)',
               status: 'available'
             }
-          ]
+          ],
+          chickenLevelResetAt: 0
         },
         {
           id: 'u_nv02',
@@ -1195,7 +1176,8 @@
           corn: 12,
           ownedAccessories: ['hat_visor'],
           equipped: { hat: 'hat_visor' },
-          vouchers: []
+          vouchers: [],
+          chickenLevelResetAt: 0
         },
         {
           id: 'u_nv03',
@@ -1213,7 +1195,8 @@
           corn: 14,
           ownedAccessories: ['neck_bow'],
           equipped: { neck: 'neck_bow' },
-          vouchers: []
+          vouchers: [],
+          chickenLevelResetAt: 0
         }
       ];
 
@@ -1224,83 +1207,75 @@
           evaluatorId: 'u_ql01',
           date: today,
           shiftLabel: '☀️ Ca Mid',
-          hospitalityScore: 10,
-          attendanceStatus: 'punctual',
-          attendanceScore: 10,
-          supportBonus: true,
-          supportScore: 10,
-          total: 30,
-          eotsDisqualified: false,
-          note: 'Đón tiếp khách niềm nở trong 3s, đi về đúng giờ & ở lại support giờ cao điểm.',
-          eggsAwarded: 0,
-          cornAwarded: 3,
-          collected: true,
-          acknowledged: false
+          hospScore: 10,
+          attendanceType: 'punctual',
+          isSupport: true,
+          total: 98,
+          disqualifiedEots: false,
+          note: 'Hospitality 10/10đ, đi về đúng giờ & ở lại support giờ cao điểm.',
+          eggsAwarded: 2,
+          collected: false,
+          acknowledged: false,
+          createdAt: Date.now() - 3600000
         },
         {
-          id: 'ev_ct1',
+          id: 'ev_2',
           targetUserId: 'u_ct01',
           evaluatorId: 'u_ql01',
           date: today,
           shiftLabel: '🌅 Ca Sáng',
-          hospitalityScore: 9,
-          attendanceStatus: 'punctual',
-          attendanceScore: 10,
-          supportBonus: true,
-          supportScore: 10,
-          total: 29,
-          eotsDisqualified: false,
-          note: 'Hướng dẫn Crew mới tận tình, đi làm đúng giờ & hỗ trợ ca rất nhiệt tình.',
-          eggsAwarded: 0,
-          cornAwarded: 3,
-          collected: true,
-          acknowledged: false
+          hospScore: 9,
+          attendanceType: 'punctual',
+          isSupport: true,
+          total: 94,
+          disqualifiedEots: false,
+          note: 'Kèm cặp Crew mới thao tác chuẩn SOP và hỗ trợ ca rất nhiệt tình.',
+          eggsAwarded: 2,
+          collected: false,
+          acknowledged: false,
+          createdAt: Date.now() - 5400000
         },
         {
-          id: 'ev_2',
+          id: 'ev_3',
           targetUserId: 'u_nv02',
           evaluatorId: 'u_ql01',
           date: d2,
           shiftLabel: '🌙 Ca Tối',
-          hospitalityScore: 8,
-          attendanceStatus: 'punctual',
-          attendanceScore: 10,
-          supportBonus: false,
-          supportScore: 0,
-          total: 18,
-          eotsDisqualified: false,
-          note: 'Đi làm đúng giờ, phục vụ khách thân thiện.',
-          eggsAwarded: 0,
-          cornAwarded: 1,
+          hospScore: 9,
+          attendanceType: 'punctual',
+          isSupport: false,
+          total: 86,
+          disqualifiedEots: false,
+          note: 'Đi về đúng giờ, phối hợp quầy tốt.',
+          eggsAwarded: 1,
           collected: true,
-          acknowledged: true
+          acknowledged: true,
+          createdAt: Date.now() - 86400000
         },
         {
-          id: 'ev_3',
+          id: 'ev_4',
           targetUserId: 'u_nv03',
           evaluatorId: 'u_ql01',
           date: today,
-          shiftLabel: '☀️ Ca Mid',
-          hospitalityScore: 9,
-          attendanceStatus: 'punctual',
-          attendanceScore: 10,
-          supportBonus: false,
-          supportScore: 0,
-          total: 19,
-          eotsDisqualified: false,
-          note: 'Giữ khu vực sảnh sạch sẽ, nụ cười Hospitality tốt.',
-          eggsAwarded: 0,
-          cornAwarded: 1,
-          collected: true,
-          acknowledged: false
+          shiftLabel: '🌅 Ca Sáng',
+          hospScore: 10,
+          attendanceType: 'punctual',
+          isSupport: false,
+          total: 90,
+          disqualifiedEots: false,
+          note: 'Chào khách niềm nở, đi làm đúng giờ.',
+          eggsAwarded: 2,
+          collected: false,
+          acknowledged: false,
+          createdAt: Date.now() - 7200000
         }
       ];
 
       const rewards = [
-        { id: 'rw_1', title: 'Trà Sữa / Đồ Uống Tự Chọn Size L', cost: 6, icon: '🧋', stock: 30, desc: 'Đổi tại quầy pha chế (Voucher HSD 30 ngày)' },
-        { id: 'rw_2', title: 'Combo Bữa Ăn Nhân Viên Đặc Biệt', cost: 10, icon: '🍱', stock: 20, desc: 'Phần ăn nóng hổi tự chọn (Voucher HSD 30 ngày)' },
-        { id: 'rw_3', title: 'Thẻ Ưu Tiên Đăng Ký Ca Tuần Sau', cost: 14, icon: '📅', stock: 12, desc: 'Chọn trước 2 ca mong muốn (Voucher HSD 30 ngày)' },
-        { id: 'rw_4', title: 'Voucher Quà Tặng Đặc Biệt 100.000đ', cost: 22, icon: '🎟️', stock: 8, desc: 'Quà thưởng tích lũy Trứng (Voucher HSD 30 ngày)' }
+        { id: 'rw_1', title: 'Trà Sữa / Đồ Uống Tự Chọn Size L', cost: 6, icon: '🧋', stock: 30, desc: 'Voucher đổi tại quầy pha chế • ⏳ HSD 30 ngày' },
+        { id: 'rw_2', title: 'Combo Bữa Ăn Nhân Viên Đặc Biệt', cost: 10, icon: '🍱', stock: 20, desc: 'Voucher phần ăn tự chọn tại cửa hàng • ⏳ HSD 30 ngày' },
+        { id: 'rw_3', title: 'Thẻ Ưu Tiên Đăng Ký Ca Tuần Sau', cost: 14, icon: '📅', stock: 12, desc: 'Voucher chọn trước 2 ca mong muốn • ⏳ HSD 30 ngày' },
+        { id: 'rw_4', title: 'Voucher Mua Sắm / Xem Phim 100.000đ', cost: 22, icon: '🎟️', stock: 8, desc: 'Voucher quà thưởng tích lũy Trứng • ⏳ HSD 30 ngày' }
       ];
 
       const eotsCatalog = [
@@ -1317,8 +1292,8 @@
           userCode: 'NV01',
           date: today,
           shiftLabel: '☀️ Ca Mid',
-          score: 30,
-          maxScore: 30,
+          score: 98,
+          maxScore: 100,
           bonusPoints: EOTS_BONUS_POINTS,
           rewardName: 'Voucher EOTS: Combo Bánh & Trà Sữa (<30k)',
           valueVnd: 28000,
@@ -1339,16 +1314,16 @@
           userName: 'Nguyễn Ngọc Linh',
           userCode: 'NV01',
           delta: 3,
-          type: 'shift_eval_corn',
-          reason: 'Đi về đúng giờ (+1🌽) & Ở lại support (+2🌽)',
-          confirmedBy: 'Lê Minh Thảo (QL)',
-          timestamp: now - 3600000
+          type: 'auto_kpi',
+          reason: 'Đi về đúng giờ (+1🌽) & Ở lại support ca (+2🌽)',
+          confirmedBy: 'Hệ thống Chấm Ca',
+          timestamp: Date.now() - 3600000
         }
       ];
 
       const quizQuestions = DEFAULT_QUIZ_QUESTIONS.map(q => ({ ...q, options: [...q.options] }));
       const crewMeetingSession = {
-        id: 'cm_' + now,
+        id: 'cm_' + Date.now(),
         title: 'Crew Meeting Live • Kiểm Tra Nghiệp Vụ & Hospitality',
         phase: 'lobby',
         qIndex: 0,
@@ -1364,32 +1339,28 @@
         ]
       };
 
-      const fairnessConfig = {
-        eotmMinShiftsPT: 10,
-        eotmMinShiftsFT: 20,
-        eotmExtraRule: 'Không dính Sick-no / No-show trong tháng xét giải',
-        eotqStandardShifts: 60,
-        eotqMinShiftsPT: 35,
-        eotqMinShiftsFT: 65,
-        eotqMinPunctualRate: 100,
-        eotqExtraRule: 'Tuân thủ đầy đủ tiêu chuẩn SOP & Hospitality của nhà hàng',
-        ptShiftMultiplier: 1.45
-      };
+      const miniGameScores = [
+        { id: 'mgs_u_nv01_flappy_normal', userId: 'u_nv01', userName: 'Nguyễn Ngọc Linh', userCode: 'NV01', gameId: 'flappy', difficulty: 'normal', score: 12, updatedAt: Date.now() - 7200000 },
+        { id: 'mgs_u_ct01_flappy_normal', userId: 'u_ct01', userName: 'Trần Minh Quân', userCode: 'CT01', gameId: 'flappy', difficulty: 'normal', score: 9, updatedAt: Date.now() - 5400000 },
+        { id: 'mgs_u_nv02_match3_normal', userId: 'u_nv02', userName: 'Đặng Gia Huy', userCode: 'NV02', gameId: 'match3', difficulty: 'normal', score: 420, updatedAt: Date.now() - 4800000 }
+      ];
 
       return {
+        customAuthConfigured: false,
         users,
         evaluations,
         rewards,
         redemptions: [],
         hallOfFame: [],
         shiftCriteria: [...DEFAULT_SHIFT_CRITERIA],
-        fairnessConfig,
+        fairnessConfig: Object.assign({}, DEFAULT_FAIRNESS_CONFIG),
         saleQuarter: getQuarterFromDate(today),
         saleActual: 385,
         saleTarget: 500,
         saleUnit: 'Triệu VNĐ',
         coopGoalReward: 'Thưởng Nóng Team Quản Lý & Liên Hoan Quý',
         eotsCatalog,
+        eotsPassScore: 80,
         eotsLogs,
         eotmConfig: { voucherTitle: 'Voucher EOTM: Nhân Viên Xuất Sắc Tháng', valueVnd: 50000 },
         eotmCatalog: [
@@ -1408,30 +1379,29 @@
             icon: '🍔',
             label: 'Full-Time đi làm đủ & đúng giờ',
             voucherTitle: 'Voucher Đổi Phần Ăn/Uống Chuyên Cần FT (<35k)',
-            valueVnd: 35000
+            valueVnd: 35000,
+            cornBonus: 3
           },
           parttime_25h: {
             icon: '🧋',
             label: 'Part-Time đi làm đủ & đúng giờ (> 25h)',
             voucherTitle: 'Voucher Đổi Đồ Uống/Bánh PT >25h (<25k)',
-            valueVnd: 25000
+            valueVnd: 25000,
+            cornBonus: 2
           },
           parttime_35h: {
             icon: '🍗',
             label: 'Part-Time đi làm đủ & đúng giờ (> 35h)',
             voucherTitle: 'Voucher Đổi Combo Đồ Ăn PT >35h (<30k)',
-            valueVnd: 30000
+            valueVnd: 30000,
+            cornBonus: 3
           }
         },
         attendanceLogs: [],
         targetShiftTemplates,
         targetShiftLogs: [],
         cornLogs,
-        miniGameScores: [
-          { id: 'mgs_demo_1', userId: 'u_nv01', userName: 'Nguyễn Ngọc Linh', userCode: 'NV01', gameId: 'flappy', difficulty: 'normal', score: 12, updatedAt: now - 7200000 },
-          { id: 'mgs_demo_2', userId: 'u_ct01', userName: 'Trần Minh Quân', userCode: 'CT01', gameId: 'match3', difficulty: 'normal', score: 360, updatedAt: now - 5400000 },
-          { id: 'mgs_demo_3', userId: 'u_nv03', userName: 'Vũ Khánh Vy', userCode: 'NV03', gameId: 'sokoban', difficulty: 'normal', score: 3, updatedAt: now - 3600000 }
-        ],
+        miniGameScores,
         miniGameDailyBonus: {},
         quizQuestions,
         crewMeetingSession
@@ -1440,27 +1410,8 @@
 
     function normalizeAppState(st, sample) {
       if (!st) return sample;
-      if (Array.isArray(st.users)) {
-        st.users.forEach(u => {
-          if (u.eggs === undefined && u.goldenEggs !== undefined) {
-            u.eggs = Number(u.goldenEggs || 0);
-          } else if (u.eggs === undefined) {
-            u.eggs = 0;
-          }
-          delete u.goldenEggs;
-        });
-      }
-      if (!Array.isArray(st.shiftCriteria) || st.shiftCriteria.length !== 3) {
-        st.shiftCriteria = [...DEFAULT_SHIFT_CRITERIA];
-      }
-      if (!st.fairnessConfig || typeof st.fairnessConfig !== 'object') {
-        st.fairnessConfig = { ...sample.fairnessConfig };
-      } else {
-        st.fairnessConfig = Object.assign({}, sample.fairnessConfig, st.fairnessConfig);
-        if (!st.fairnessConfig.customPunctualEdited && Number(st.fairnessConfig.eotqMinPunctualRate) === 90) {
-          st.fairnessConfig.eotqMinPunctualRate = 100;
-        }
-      }
+      if (!Array.isArray(st.shiftCriteria) || st.shiftCriteria.length !== 3) st.shiftCriteria = [...DEFAULT_SHIFT_CRITERIA];
+      st.fairnessConfig = Object.assign({}, DEFAULT_FAIRNESS_CONFIG, st.fairnessConfig || {});
       if (!Array.isArray(st.eotsCatalog) || st.eotsCatalog.length === 0) st.eotsCatalog = [...sample.eotsCatalog];
       if (!Array.isArray(st.eotmCatalog) || st.eotmCatalog.length === 0) {
         const ec = st.eotmConfig || { voucherTitle: 'Voucher EOTM: Nhân Viên Xuất Sắc Tháng', valueVnd: 50000 };
@@ -1476,7 +1427,50 @@
       if (!st.crewMeetingSession) st.crewMeetingSession = sample.crewMeetingSession;
       if (!st.attendanceVoucherConfig) st.attendanceVoucherConfig = sample.attendanceVoucherConfig;
       if (!Array.isArray(st.targetShiftTemplates) || st.targetShiftTemplates.length === 0) st.targetShiftTemplates = [...sample.targetShiftTemplates];
-      if (!Array.isArray(st.miniGameScores)) st.miniGameScores = [];
+      if (!Array.isArray(st.miniGameScores)) st.miniGameScores = [...(sample.miniGameScores || [])];
+
+      (st.users || []).forEach(u => {
+        if (typeof u.eggs !== 'number') {
+          u.eggs = Number(u.goldenEggs || 0);
+        }
+        delete u.goldenEggs;
+        if (!Array.isArray(u.vouchers)) u.vouchers = [];
+        u.vouchers.forEach(vc => {
+          if (!vc.hsdDays) {
+            vc.hsdDays = (vc.sourceType === 'eots' || vc.sourceType === 'target_shift') ? VOUCHER_HSD_7_DAYS : VOUCHER_HSD_30_DAYS;
+          }
+          if (!vc.issuedAt) {
+            const p = vc.date ? new Date(`${vc.date}T00:00:00`).getTime() : Date.now();
+            vc.issuedAt = isNaN(p) ? Date.now() : p;
+          }
+          if (!vc.expiresAt) {
+            vc.expiresAt = vc.issuedAt + vc.hsdDays * DAY_MS;
+          }
+        });
+      });
+
+      (st.evaluations || []).forEach(ev => {
+        if (typeof ev.hospScore !== 'number') {
+          ev.hospScore = Array.isArray(ev.scores) ? Math.min(10, Math.round(Number(ev.scores[2] || ev.scores[0] || 16) / 2)) : 9;
+        }
+        if (!ev.attendanceType) {
+          const f = ev.flags || {};
+          if (f.noShow) ev.attendanceType = 'no_show';
+          else if (f.sickNotice) ev.attendanceType = 'sick_no';
+          else if (f.late) ev.attendanceType = 'late';
+          else if (f.earlyLeave) ev.attendanceType = 'early_leave';
+          else ev.attendanceType = 'punctual';
+        }
+        if (typeof ev.isSupport !== 'boolean') {
+          ev.isSupport = Boolean(ev.flags && ev.flags.stayedSupport);
+        }
+        if (!ev.shiftLabel) ev.shiftLabel = SHIFT_OPTIONS[0];
+        if (!ev.createdAt) {
+          const p = ev.date ? new Date(`${ev.date}T12:00:00`).getTime() : Date.now();
+          ev.createdAt = isNaN(p) ? Date.now() : p;
+        }
+      });
+
       return st;
     }
 
@@ -1559,55 +1553,61 @@
       });
     }
 
-    // Cấp Voucher vào ví kèm tự động gắn hạn sử dụng (7 ngày cho EOTS & Target Shift; 30 ngày cho Đổi Quà, Chuyên Cần, EOTM, EOTQ)
     function grantVoucherToUser(userId, voucherData) {
       const user = appState.users.find(u => u.id === userId);
       if (!user) return;
       if (!Array.isArray(user.vouchers)) user.vouchers = [];
-      const src = voucherData.sourceType || 'reward';
-      const defaultHsd = (src === 'eots' || src === 'target_shift') ? VOUCHER_HSD_7_DAYS : VOUCHER_HSD_30_DAYS;
-      const hsdDays = Number(voucherData.hsdDays || defaultHsd);
-      const createdAt = Date.now();
-      const expiresAt = createdAt + hsdDays * DAY_MS;
-
+      const hsdDays = Number(voucherData.hsdDays || ((voucherData.sourceType === 'eots' || voucherData.sourceType === 'target_shift') ? VOUCHER_HSD_7_DAYS : VOUCHER_HSD_30_DAYS));
+      const issuedAt = Date.now();
       user.vouchers.push({
-        id: 'vc_' + createdAt + '_' + Math.floor(Math.random() * 1000),
+        id: 'vc_' + issuedAt + '_' + Math.floor(Math.random() * 1000),
         title: voucherData.title,
         valueVnd: Number(voucherData.valueVnd || 0),
-        sourceType: src,
+        sourceType: voucherData.sourceType || 'reward',
         sourceLabel: voucherData.sourceLabel || 'Thưởng thành tích',
         date: voucherData.date || getTodayISO(),
         shiftLabel: voucherData.shiftLabel || '',
-        confirmedBy: voucherData.confirmedBy || 'Quản lý',
         hsdDays,
-        createdAt,
-        expiresAt,
+        issuedAt,
+        expiresAt: issuedAt + hsdDays * DAY_MS,
+        confirmedBy: voucherData.confirmedBy || 'Quản lý',
         status: 'available'
       });
     }
 
-    // Tính điểm 3 tiêu chí Chấm Ca EOTS & Ngô thưởng (Đi về đúng giờ nhận +1🌽, Support nhận +2🌽)
-    function calcThreeCriteriaShiftResult(hospScore, attendanceStatus, supportBonus) {
-      const h = Math.max(0, Math.min(10, Number(hospScore || 0)));
-      const isPunctual = attendanceStatus === 'punctual';
-      const isDisqualifiedEots = attendanceStatus === 'sick_no' || attendanceStatus === 'no_show';
-      const attScore = isPunctual ? 10 : 0;
-      const supScore = supportBonus ? 10 : 0;
-      const total = h + attScore + supScore; // Thang 30 điểm
+    // Tính điểm 3 tiêu chí Chấm Ca & EOTS:
+    // 1. Hospitality (0..10đ -> nhân 4 = tối đa 40đ)
+    // 2. Chuyên cần (Đi về đúng giờ: tối đa 40đ & +1🌽; Đi trễ / Về sớm: 0đ; Sick-no: 0đ & Loại EOTS; No-show: 0đ & Loại EOTS)
+    // 3. Teamwork Support (Ở lại support: +20đ & +2🌽)
+    function calcThreeCriteriaShiftResult(hospScore, attendanceType, isSupport) {
+      const h = Math.max(0, Math.min(10, Number(hospScore ?? 9)));
+      const hospPts = h * 4;
+      const isPunctual = attendanceType === 'punctual';
+      const attPts = isPunctual ? 40 : 0;
+      const supPts = isSupport ? 20 : 0;
+      const disqualifiedEots = attendanceType === 'sick_no' || attendanceType === 'no_show';
+      const total = Math.max(0, Math.min(100, hospPts + attPts + supPts));
 
-      const eggsAwarded = 0;
-      const cornAwarded = (isPunctual ? 1 : 0) + (supportBonus ? 2 : 0);
+      // Chỉ nhân viên đi về đúng giờ mới được tặng Trứng (1 loại trứng duy nhất)
+      let eggsAwarded = 0;
+      if (isPunctual) {
+        eggsAwarded = total >= 90 ? 2 : 1;
+      }
+
+      // Đổi cộng Trứng -> cộng Ngô ở mục đi về đúng giờ (+1🌽), và Support cộng thêm (+2🌽)
+      let cornDelta = 0;
+      if (isPunctual) cornDelta += 1;
+      if (isSupport) cornDelta += 2;
 
       return {
-        hospitalityScore: h,
-        attendanceStatus,
-        attendanceScore: attScore,
-        supportBonus: Boolean(supportBonus),
-        supportScore: supScore,
+        hospScore: h,
+        hospPts,
+        attPts,
+        supPts,
         total,
-        eotsDisqualified: isDisqualifiedEots,
+        disqualifiedEots,
         eggsAwarded,
-        cornAwarded
+        cornDelta
       };
     }
 
@@ -1622,52 +1622,15 @@
       return true;
     }
 
-    // Kiểm tra xem user có nằm trong Top 3 điểm cao nhất Quý hiện tại không (để mở khóa Cấp 6 Gà)
-    function isUserInTop3Quarter(userId, quarterStr) {
-      if (!appState || !Array.isArray(appState.users)) return false;
-      const crewAndStaff = appState.users.filter(u => u.active && u.role !== 'admin');
-      const ranked = crewAndStaff.map(u => {
-        const pts = computeRawQuarterPoints(u.id, quarterStr);
-        return { id: u.id, pts };
-      }).sort((a, b) => b.pts - a.pts);
-      return ranked.slice(0, 3).some(x => x.id === userId && x.pts >= CHICKEN_EVOLUTIONS[5].minPts);
-    }
-
-    function getShiftPointMultiplier(user) {
-      if (!user || user.workType !== 'part_time') return 1;
-      const mult = Number((appState && appState.fairnessConfig && appState.fairnessConfig.ptShiftMultiplier) || 1.45);
-      return Math.max(1, mult);
-    }
-
-    function computeRawQuarterPoints(userId, quarterStr) {
-      const user = (appState.users || []).find(u => u.id === userId);
-      const mult = getShiftPointMultiplier(user);
-      const lastResetAt = Number((user && user.chickenLevelResetAt) || 0);
-      const evals = (appState.evaluations || []).filter(ev => {
-        if (ev.targetUserId !== userId || !matchesPeriod(ev.date, 'quarter', quarterStr)) return false;
-        if (!lastResetAt) return true;
-        const evTs = Number(ev.createdAt || new Date(ev.date + 'T23:59:59').getTime());
-        return evTs >= lastResetAt;
-      });
-      const shiftPts = Math.round(evals.reduce((s, e) => s + Number(e.total || 0) * 10, 0) * mult);
-      const eotsList = (appState.eotsLogs || []).filter(x => x.userId === userId && matchesPeriod(x.date, 'quarter', quarterStr) && (!lastResetAt || Number(x.createdAt || 0) >= lastResetAt));
-      const eotmList = (appState.eotmLogs || []).filter(x => x.userId === userId && matchesPeriod((x.month || '') + '-01', 'quarter', quarterStr) && (!lastResetAt || Number(x.awardedAt || 0) >= lastResetAt));
-      const mgBest = (appState.miniGameScores || []).filter(m => m.userId === userId && (!lastResetAt || Number(m.updatedAt || 0) >= lastResetAt)).reduce((s, m) => s + Math.min(250, Number(m.score || 0)), 0);
-
-      const eotsBonus = eotsList.reduce((s, x) => s + Number(x.bonusPoints || EOTS_BONUS_POINTS), 0);
-      const eotmBonus = eotmList.reduce((s, x) => s + Number(x.bonusPoints || EOTM_BONUS_POINTS), 0);
-
-      return shiftPts + eotsBonus + eotmBonus + mgBest;
-    }
-
-    function getUserStats(userId, periodType = 'all', periodValue = '') {
+    function getUserStats(userId, periodType = 'all', periodValue = '', skipTop3Cap = false) {
       const user = appState.users.find(u => u.id === userId);
-      const mult = getShiftPointMultiplier(user);
+      const fc = Object.assign({}, DEFAULT_FAIRNESS_CONFIG, appState.fairnessConfig || {});
+      const isPT = user && user.workType === 'part_time';
+
       const evals = (appState.evaluations || []).filter(ev => ev.targetUserId === userId && matchesPeriod(ev.date, periodType, periodValue));
       const allEvals = (appState.evaluations || []).filter(ev => ev.targetUserId === userId).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
 
-      const rawShiftPts = evals.reduce((s, e) => s + Number(e.total || 0) * 10, 0);
-      const shiftPts = Math.round(rawShiftPts * mult);
+      const kpiPts = evals.reduce((s, e) => s + Number(e.total || 0), 0);
       const eotsList = (appState.eotsLogs || []).filter(x => x.userId === userId && matchesPeriod(x.date, periodType, periodValue));
       const eotmList = (appState.eotmLogs || []).filter(x => x.userId === userId && matchesPeriod((x.month || '') + '-01', periodType, periodValue));
       const eotqList = (appState.eotqLogs || []).filter(x => {
@@ -1677,33 +1640,64 @@
         if (periodType === 'year') return String(x.quarter || '').startsWith(String(periodValue));
         return true;
       });
-      const mgBest = (appState.miniGameScores || []).filter(m => m.userId === userId).reduce((s, m) => s + Math.min(250, Number(m.score || 0)), 0);
 
       const eotsBonus = eotsList.reduce((s, x) => s + Number(x.bonusPoints || EOTS_BONUS_POINTS), 0);
       const eotmBonus = eotmList.reduce((s, x) => s + Number(x.bonusPoints || EOTM_BONUS_POINTS), 0);
       const eotqBonus = eotqList.reduce((s, x) => s + Number(x.bonusPoints || EOTQ_BONUS_POINTS), 0);
-      const totalPts = shiftPts + eotsBonus + eotmBonus + eotqBonus + mgBest;
+      const totalPts = kpiPts + eotsBonus + eotmBonus + eotqBonus;
 
-      // Gộp điểm BXH Quý với Cấp Gà (tính từ mốc reset EOTQ gần nhất nếu có)
-      const currentQuarter = getQuarterFromDate(getTodayISO());
-      const chickenQuarterPts = computeRawQuarterPoints(userId, currentQuarter);
+      // Phương Án 1 — Tỷ lệ đạt EOTS trên tổng số ca đi làm trong kỳ (EOTM)
+      const totalShifts = evals.length;
+      const eotsRatePct = totalShifts > 0 ? Math.round((eotsList.length / totalShifts) * 1000) / 10 : 0;
 
-      // Tính Điểm Quý Chuẩn Hóa EOTQ (Phương án 1: quy đổi trung bình ca về chuẩn 60 ca/quý, bỏ qua điểm Mini Game)
-      const fc = (appState && appState.fairnessConfig) || {};
-      const stdShifts = Math.max(1, Number(fc.eotqStandardShifts || 60));
-      const actualShiftsInPeriod = evals.length;
-      const avgShiftPoints = actualShiftsInPeriod > 0 ? (rawShiftPts / actualShiftsInPeriod) : 0;
-      const normalizedQuarterPts = Math.round(avgShiftPoints * stdShifts) + eotsBonus + eotmBonus + eotqBonus;
-      const eotsRatePct = actualShiftsInPeriod > 0 ? Number(((eotsList.length / actualShiftsInPeriod) * 100).toFixed(1)) : 0;
+      // Phương Án 1 — Điểm Quý Chuẩn Hóa về 60 ca/quý (BỎ QUA điểm Mini Game)
+      const stdShifts = Number(fc.eotqStandardShifts || 60);
+      const avgShiftScore = totalShifts > 0 ? (kpiPts / totalShifts) : 0;
+      const normalizedQuarterPts = totalShifts > 0
+        ? Math.round((avgShiftScore * stdShifts) + eotsBonus + eotmBonus)
+        : (eotsBonus + eotmBonus);
 
-      // Cấp bậc tiến hóa Gà (Cấp 6 chỉ mở cho Top 3 điểm cao nhất Quý)
+      // Điểm tiến hóa Cấp Gà trong Quý hiện tại (Reset về 0 khi trao EOTQ; cân bằng PT * hệ số để Top 3 cuối Quý đạt Cấp 6)
+      const curQuarter = getQuarterFromDate(getTodayISO());
+      const resetAt = Number((user && user.chickenLevelResetAt) || 0);
+      const qEvalsForChicken = (appState.evaluations || []).filter(ev =>
+        ev.targetUserId === userId &&
+        matchesPeriod(ev.date, 'quarter', curQuarter) &&
+        Number(ev.createdAt || new Date(`${ev.date}T12:00:00`).getTime()) >= resetAt
+      );
+      const qRawShiftPts = qEvalsForChicken.reduce((s, e) => s + Number(e.total || 0), 0);
+      const ptMult = isPT ? Number(fc.ptChickenMultiplier || 1.45) : 1;
+      const qEotsPts = (appState.eotsLogs || []).filter(x =>
+        x.userId === userId &&
+        matchesPeriod(x.date, 'quarter', curQuarter) &&
+        new Date(`${x.date}T12:00:00`).getTime() >= resetAt
+      ).reduce((s, x) => s + Number(x.bonusPoints || EOTS_BONUS_POINTS), 0);
+      const qEotmPts = (appState.eotmLogs || []).filter(x =>
+        x.userId === userId &&
+        matchesPeriod((x.month || '') + '-01', 'quarter', curQuarter) &&
+        Number(x.awardedAt || 0) >= resetAt
+      ).reduce((s, x) => s + Number(x.bonusPoints || EOTM_BONUS_POINTS), 0);
+
+      const chickenQuarterPts = Math.round(qRawShiftPts * ptMult + qEotsPts + qEotmPts);
+
       let evoIndex = 0;
       CHICKEN_EVOLUTIONS.forEach((ev, idx) => {
         if (chickenQuarterPts >= ev.minPts) evoIndex = idx;
       });
-      if (evoIndex === 5 && !isUserInTop3Quarter(userId, currentQuarter)) {
-        evoIndex = 4;
+
+      // Chỉ Top 3 điểm cao nhất Quý đạt đủ mốc mới được lên Cấp 6 (Gà Thủ Lĩnh Quán)
+      if (evoIndex === 5 && !skipTop3Cap && user && user.role !== 'admin') {
+        const top3Ids = (appState.users || [])
+          .filter(u => u.active && u.role !== 'admin')
+          .map(u => ({ id: u.id, pts: getUserStats(u.id, 'quarter', curQuarter, true).chickenQuarterPts }))
+          .sort((a, b) => b.pts - a.pts)
+          .slice(0, 3)
+          .map(x => x.id);
+        if (!top3Ids.includes(userId)) {
+          evoIndex = 4;
+        }
       }
+
       const evolution = CHICKEN_EVOLUTIONS[evoIndex];
       const nextEvolution = CHICKEN_EVOLUTIONS[evoIndex + 1] || null;
       const evoProgress = nextEvolution
@@ -1718,23 +1712,18 @@
       const uncollected = (appState.evaluations || []).filter(ev => ev.targetUserId === userId && !ev.collected && Number(ev.eggsAwarded || 0) > 0);
       const unacknowledged = (appState.evaluations || []).filter(ev => ev.targetUserId === userId && !ev.acknowledged);
 
-      // Chuỗi đúng giờ & Support lấy trực tiếp từ 2 tiêu chí đánh giá ca
-      const totalShifts = evals.length;
-      const punctualShifts = evals.filter(e => {
-        if (e.attendanceStatus) return e.attendanceStatus === 'punctual';
-        const f = e.flags || {};
-        return !f.late && !f.earlyLeave && !f.sickNotice && !f.noShow;
-      }).length;
+      // Chuỗi đúng giờ & support lấy trực tiếp từ đánh giá EOTS (tiêu chí giờ giấc & tiêu chí support)
+      const punctualShifts = evals.filter(e => (e.attendanceType || 'punctual') === 'punctual').length;
       const punctualRate = totalShifts > 0 ? Math.round((punctualShifts / totalShifts) * 100) : 0;
-      const supportCount = evals.filter(e => Boolean(e.supportBonus || (e.flags && e.flags.stayedSupport))).length;
+      const supportCount = evals.filter(e => Boolean(e.isSupport)).length;
 
       let streak = 0;
       for (let i = allEvals.length - 1; i >= 0; i--) {
-        const isOk = allEvals[i].attendanceStatus
-          ? allEvals[i].attendanceStatus === 'punctual'
-          : (!(allEvals[i].flags || {}).late && !(allEvals[i].flags || {}).earlyLeave && !(allEvals[i].flags || {}).sickNotice && !(allEvals[i].flags || {}).noShow);
-        if (isOk) streak++;
-        else break;
+        if ((allEvals[i].attendanceType || 'punctual') === 'punctual') {
+          streak++;
+        } else {
+          break;
+        }
       }
 
       const attendanceScore = punctualShifts * 15 + supportCount * 20 + streak * 5 + (totalShifts >= 3 && punctualRate === 100 ? 30 : 0);
@@ -1742,8 +1731,8 @@
       return {
         user,
         evals,
-        rawShiftPts,
-        shiftPts,
+        kpiPts,
+        avgShiftScore: Math.round(avgShiftScore * 10) / 10,
         eotsCount: eotsList.length,
         eotsRatePct,
         eotmCount: eotmList.length,
@@ -1751,6 +1740,7 @@
         totalPts,
         normalizedQuarterPts,
         chickenQuarterPts,
+        lifetimePts: chickenQuarterPts,
         evolution,
         nextEvolution,
         evoProgress,
@@ -1887,20 +1877,23 @@
           </g>`;
       }
 
+      // Hiệu ứng tiến hóa Gà Cấp 2 -> Cấp 6 (Nâng cấp nhẹ Cấp 2 & Cấp 3 nhưng vẫn thấp hơn Cấp 4-5-6)
       if (level === 2) {
         auraLayer += `
           <g>
-            <ellipse cx="60" cy="102" rx="34" ry="8" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-dasharray="5 4" opacity="0.85" />
-            <polygon points="27,42 28.5,46 32.5,47.5 28.5,49 27,53 25.5,49 21.5,47.5 25.5,46" fill="#fde047" class="chicken-spark" />
-            <polygon points="93,42 94.5,46 98.5,47.5 94.5,49 93,53 91.5,49 87.5,47.5 91.5,46" fill="#facc15" class="chicken-spark d1" />
+            <ellipse cx="60" cy="102" rx="35" ry="7.5" fill="none" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="6 4" opacity="0.85" />
+            <circle cx="60" cy="66" r="39" fill="rgba(250,204,21,0.08)" stroke="#fcd34d" stroke-width="1.2" stroke-dasharray="3 6" />
+            <polygon points="24,42 25.5,46 29.5,47.5 25.5,49 24,53 22.5,49 18.5,47.5 22.5,46" fill="#fde047" class="chicken-spark" />
+            <polygon points="96,42 97.5,46 101.5,47.5 97.5,49 96,53 94.5,49 90.5,47.5 94.5,46" fill="#facc15" class="chicken-spark d1" />
           </g>`;
       } else if (level === 3) {
         auraLayer += `
           <g filter="url(#${uid}_glow)">
-            <circle cx="60" cy="65" r="43" fill="rgba(16,185,129,0.09)" stroke="#34d399" stroke-width="1.9" stroke-dasharray="7 5" class="chicken-orbit" />
-            <polygon points="23,36 25,41 30,43 25,45 23,50 21,45 16,43 21,41" fill="#6ee7b7" class="chicken-spark" />
-            <polygon points="97,36 99,41 104,43 99,45 97,50 95,45 90,43 95,41" fill="#fde047" class="chicken-spark d1" />
-            <polygon points="60,10 61.5,14 65.5,15.5 61.5,17 60,21 58.5,17 54.5,15.5 58.5,14" fill="#a7f3d0" class="chicken-spark d2" />
+            <circle cx="60" cy="65" r="43" fill="rgba(16,185,129,0.10)" stroke="#34d399" stroke-width="1.8" stroke-dasharray="8 5" class="chicken-orbit" />
+            <ellipse cx="60" cy="102" rx="38" ry="8.5" fill="none" stroke="#10b981" stroke-width="1.8" stroke-dasharray="8 3" />
+            <polygon points="21,36 22.8,40.5 27.3,42.3 22.8,44.1 21,48.6 19.2,44.1 14.7,42.3 19.2,40.5" fill="#6ee7b7" class="chicken-spark" />
+            <polygon points="99,36 100.8,40.5 105.3,42.3 100.8,44.1 99,48.6 97.2,44.1 92.7,42.3 97.2,40.5" fill="#fde047" class="chicken-spark d1" />
+            <polygon points="60,11 61.5,15 65.5,16.5 61.5,18 60,22 58.5,18 54.5,16.5 58.5,15" fill="#a7f3d0" class="chicken-spark d2" />
           </g>`;
       } else if (level === 4) {
         auraLayer += `
@@ -1950,14 +1943,14 @@
       } else if (level === 3) {
         backLayer += `
           <g class="chicken-tail">
-            <path d="M37 81 C22 76, 20 62, 29 57 C32 65, 36 72, 42 78 Z" fill="#34d399" opacity="0.88" />
-            <path d="M83 81 C98 76, 100 62, 91 57 C88 65, 84 72, 78 78 Z" fill="#34d399" opacity="0.88" />
+            <path d="M37 82 C22 76, 20 62, 29 57 C32 65, 36 72, 42 78 Z" fill="#34d399" opacity="0.88" />
+            <path d="M83 82 C98 76, 100 62, 91 57 C88 65, 84 72, 78 78 Z" fill="#34d399" opacity="0.88" />
           </g>`;
       } else if (level === 2) {
         backLayer += `
           <g class="chicken-tail">
-            <path d="M38 82 C27 79, 25 69, 32 65 C34 71, 37 76, 42 80 Z" fill="#f59e0b" opacity="0.82" />
-            <path d="M82 82 C93 79, 95 69, 88 65 C86 71, 83 76, 78 80 Z" fill="#f59e0b" opacity="0.82" />
+            <path d="M38 83 C27 79, 26 69, 33 65 C35 71, 38 76, 42 80 Z" fill="#fbbf24" opacity="0.85" />
+            <path d="M82 83 C93 79, 94 69, 87 65 C85 71, 82 76, 78 80 Z" fill="#fbbf24" opacity="0.85" />
           </g>`;
       }
 
@@ -2070,11 +2063,11 @@
           <path d="M48 59 Q60 70 72 59" fill="none" stroke="${level >= 6 ? '#facc15' : '#38bdf8'}" stroke-width="2.4" stroke-linecap="round" />`;
       } else if (level === 3) {
         costumeLayer = `
-          <path d="M50 59 Q60 67 70 59" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" />
-          <polygon points="60,64 61.5,67.5 65,68 62.3,70.5 63,74 60,72.2 57,74 57.7,70.5 55,68 58.5,67.5" fill="#facc15" />`;
+          <path d="M50 58 Q60 66 70 58" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" />
+          <polygon points="60,64 61.5,67.5 65,68 62.5,70.5 63,74 60,72.2 57,74 57.5,70.5 55,68 58.5,67.5" fill="#facc15" stroke="#b45309" stroke-width="0.6" />`;
       } else if (level === 2) {
         costumeLayer = `
-          <path d="M51 59 Q60 65 69 59" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round" />`;
+          <path d="M51 58 Q60 64 69 58" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round" />`;
       }
 
       let neckLayer = '';
@@ -2629,7 +2622,7 @@
       renderApp();
     }
 
-    // ==================== TAB 1: CHUỒNG GÀ CÁ NHÂN, ĐỔI NHANH NGÔ <-> TRỨNG & VÍ ====================
+    // ==================== TAB 1: CHUỒNG GÀ CÁ NHÂN & VÍ (1 LOẠI TRỨNG + ĐỔI NHANH NGÔ) ====================
     function buildPersonalFarmHTML(user) {
       const stats = getUserStats(user.id);
       const rm = ROLE_META[user.role] || ROLE_META.staff;
@@ -2637,12 +2630,12 @@
       const eqCount = Object.values(user.equipped || {}).filter(Boolean).length;
       const availableVouchers = (user.vouchers || []).filter(v => v.status === 'available' && !getVoucherExpiryMeta(v).isExpired);
       const titles = getActiveChickenTitles(user);
-      const maxExchangeEggs = Math.floor(Number(user.corn || 0) / 10);
+      const maxConvertibleEggs = Math.floor(Number(user.corn || 0) / 10);
 
-      const quickScoreBtn = canScoreShiftAndEots(user) ? `
+      const quickActionButtons = canScoreShiftAndEots(user) ? `
         <button type="button" onclick="uiState.activeTab='recognition'; uiState.recognitionSubTab='eots'; renderApp();"
-          class="px-3.5 py-2 rounded-2xl bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-600 hover:to-rose-600 text-white font-black text-xs shadow">
-          ⚡ Chấm Ca &amp; EOTS Ngay
+          class="px-3.5 py-2 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-black text-xs shadow">
+          ⚡ Chấm Ca &amp; EOTS 3 Tiêu Chí
         </button>
       ` : '';
 
@@ -2652,7 +2645,7 @@
             <span class="text-3xl animate-egg-ready">🥚</span>
             <div>
               <div class="font-display font-extrabold text-base text-amber-950">
-                Có ${stats.uncollected.length} ổ trứng mới đang chờ thu hoạch!
+                Có ${stats.uncollected.length} ổ trứng mới vừa đẻ từ các ca đi đúng giờ!
               </div>
               <div class="text-xs font-bold text-amber-900">Bấm thu hoạch ngay để cộng vào kho Trứng cá nhân</div>
             </div>
@@ -2705,7 +2698,6 @@
           ${uncollectedBanner}
 
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <!-- Cột Trái: Sân Khấu Gà & Tủ Đồ -->
             <div class="lg:col-span-5 bg-white rounded-3xl p-5 border-2 border-amber-300 shadow-md flex flex-col justify-between space-y-4">
               <div class="flex items-start justify-between gap-2">
                 <div>
@@ -2726,7 +2718,6 @@
                 </button>
               </div>
 
-              <!-- Sân khấu Gà tương tác -->
               <div onclick="petMyChicken(event)" class="relative rounded-3xl py-5 px-4 bg-gradient-to-b from-amber-50 via-yellow-50/80 to-orange-100/70 border border-amber-200 flex flex-col items-center justify-center cursor-pointer group">
                 <div id="myChickenStage">${renderChickenSVG(user, 172)}</div>
                 <div id="chickenCheerBubble" class="mt-1 px-3 py-1 rounded-full bg-white/90 border border-amber-300 text-[11px] font-extrabold text-amber-900 shadow-xs">
@@ -2734,7 +2725,6 @@
                 </div>
               </div>
 
-              <!-- Tiến độ cấp bậc Gà (Gộp chung điểm Quý) -->
               <div class="bg-amber-50/80 p-3.5 rounded-2xl border border-amber-200 space-y-1.5">
                 <div class="flex items-center justify-between text-xs font-black">
                   <span class="text-amber-950">${stats.evolution.title} (Cấp ${stats.evolution.level}/6)</span>
@@ -2745,8 +2735,8 @@
                 </div>
                 <div class="text-[11px] font-semibold text-stone-500">
                   ${stats.nextEvolution
-                    ? `Còn <strong>${Math.max(0, stats.nextEvolution.minPts - stats.chickenQuarterPts)} điểm</strong> nữa lên <strong>${stats.nextEvolution.title}</strong> (Cấp 6 dành cho Top 3 cuối Quý)`
-                    : '👑 Đã đạt Cấp 6 Thủ Lĩnh Quán trong Top 3 Quý!'}
+                    ? `Còn <strong>${Math.max(0, stats.nextEvolution.minPts - stats.chickenQuarterPts)} điểm</strong> nữa lên <strong>${stats.nextEvolution.title}</strong>${stats.nextEvolution.level === 6 ? ' (Top 3 Quý)' : ''}`
+                    : '👑 Đã đạt cấp tiến hóa tối đa Top 3 Thủ Lĩnh Quán!'}
                 </div>
               </div>
 
@@ -2760,7 +2750,6 @@
               </div>
             </div>
 
-            <!-- Cột Phải: Ví Tài Nguyên, Đổi Nhanh Ngô -> Trứng & Lịch Sử Phiếu Ca -->
             <div class="lg:col-span-7 space-y-4">
               <div class="bg-white rounded-3xl p-4 border-2 border-amber-200 shadow-sm space-y-3">
                 <div class="grid grid-cols-3 gap-2.5">
@@ -2778,55 +2767,58 @@
                   </div>
                 </div>
 
-                <!-- Khu vực Đổi Nhanh Ngô -> Trứng (1 bấm) -->
+                <!-- Khu vực đổi nhanh Ngô -> Trứng (10🌽 = 1🥚, 30🌽 = 3🥚, Đổi hết) -->
                 <div class="p-3 rounded-2xl bg-yellow-50/90 border border-yellow-300 flex flex-wrap items-center justify-between gap-2">
-                  <div class="text-xs font-extrabold text-amber-950">
-                    ⚡ <strong>Đổi Nhanh Ngô → Trứng</strong> <span class="text-[11px] font-bold text-stone-500">(Tỷ lệ 10 🌽 = 1 🥚 • Đổi được tối đa ${maxExchangeEggs}🥚)</span>:
+                  <div>
+                    <div class="text-xs font-black text-amber-950">⚡ Đổi Nhanh Ngô → Trứng (10 🌽 = 1 🥚)</div>
+                    <div class="text-[10px] font-bold text-stone-500">Bạn có thể đổi tối đa <strong>${maxConvertibleEggs} 🥚 Trứng</strong> từ ${user.corn || 0} Ngô hiện có</div>
                   </div>
                   <div class="flex flex-wrap items-center gap-1.5">
-                    <button type="button" onclick="exchangeCornToEgg(1)" ${maxExchangeEggs < 1 ? 'disabled' : ''}
+                    <button type="button" onclick="exchangeCornToEgg(1)" ${maxConvertibleEggs < 1 ? 'disabled' : ''}
                       class="px-3 py-1.5 rounded-xl bg-yellow-400 hover:bg-yellow-500 disabled:opacity-40 text-amber-950 font-black text-xs shadow-xs">
                       🌽 10 → 1 🥚
                     </button>
-                    <button type="button" onclick="exchangeCornToEgg(3)" ${maxExchangeEggs < 3 ? 'disabled' : ''}
+                    <button type="button" onclick="exchangeCornToEgg(3)" ${maxConvertibleEggs < 3 ? 'disabled' : ''}
                       class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-500 disabled:opacity-40 text-amber-950 font-black text-xs shadow-xs">
                       🌽 30 → 3 🥚
                     </button>
-                    <button type="button" onclick="exchangeCornToEgg('all')" ${maxExchangeEggs < 1 ? 'disabled' : ''}
-                      class="px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-40 text-white font-black text-xs shadow-xs">
-                      🚀 Đổi Hết (${maxExchangeEggs}🥚)
+                    <button type="button" onclick="exchangeCornToEgg(${Math.max(1, maxConvertibleEggs)})" ${maxConvertibleEggs < 1 ? 'disabled' : ''}
+                      class="px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 disabled:opacity-40 text-white font-black text-xs shadow-xs">
+                      🚀 Đổi Hết (${maxConvertibleEggs}🥚)
                     </button>
-                    ${quickScoreBtn}
+                    ${quickActionButtons}
                   </div>
                 </div>
               </div>
 
               ${mgrQuarterSalesHTML}
 
-              <!-- Phiếu Đánh Giá Ca Gần Đây -->
               <div class="bg-white rounded-3xl p-4 sm:p-5 border-2 border-amber-200 shadow-sm space-y-3">
                 <div class="flex items-center justify-between">
-                  <h4 class="font-display font-extrabold text-base text-amber-950">📋 Phiếu Đánh Giá Ca &amp; EOTS Gần Đây</h4>
-                  <span class="text-[11px] font-bold text-stone-500">Đi đúng giờ nhận +1 🌽 • Support nhận +2 🌽</span>
+                  <h4 class="font-display font-extrabold text-base text-amber-950">📋 Phiếu Đánh Giá Ca Gần Đây Của Bạn</h4>
+                  <span class="text-[11px] font-bold text-stone-500">Bấm "Đã hiểu" để nhận +1 🌽 Ngô</span>
                 </div>
                 ${myRecentEvals.length === 0 ? `<p class="text-xs text-stone-500">Chưa có phiếu đánh giá nào.</p>` : `
                   <div class="space-y-2">
                     ${myRecentEvals.map(ev => {
                       const evaluator = appState.users.find(u => u.id === ev.evaluatorId);
-                      const attBadge = getAttendanceBadgeInfo(ev.attendanceStatus);
-                      const evCorn = ev.cornAwarded !== undefined
-                        ? Number(ev.cornAwarded || 0)
-                        : ((ev.attendanceStatus === 'punctual' ? 1 : 0) + (ev.supportBonus ? 2 : 0));
+                      const attLabels = {
+                        punctual: '✅ Đi về đúng giờ',
+                        late: '⏰ Đi trễ',
+                        early_leave: '🏃 Về sớm',
+                        sick_no: '🤒 Sick-no',
+                        no_show: '🚫 No-show'
+                      };
                       return `
                         <div class="p-3 rounded-2xl bg-amber-50/60 border border-amber-200 flex flex-wrap items-center justify-between gap-2">
                           <div class="space-y-0.5">
                             <div class="flex items-center gap-1.5 flex-wrap">
                               <span class="text-xs font-black text-amber-950">${formatDateVN(ev.date)}</span>
                               ${ev.shiftLabel ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-sky-100 text-sky-900">${escapeHTML(ev.shiftLabel)}</span>` : ''}
-                              <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-900">${ev.total}/30đ</span>
-                              <span class="px-2 py-0.5 rounded-full text-[10px] font-black ${attBadge.cls}">${attBadge.label}</span>
-                              ${ev.supportBonus ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-purple-100 text-purple-900">🤝 Support (+2🌽)</span>` : ''}
-                              <span class="text-[11px] font-bold text-amber-800">${evCorn > 0 ? `🌽 +${evCorn} Ngô` : '🌽 0 Ngô'}${ev.eggsAwarded > 0 ? ` • 🥚 +${ev.eggsAwarded}` : ''}</span>
+                              <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-900">${ev.total}/100đ</span>
+                              <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-white border border-amber-300 text-amber-950">${attLabels[ev.attendanceType || 'punctual'] || '✅ Đúng giờ'}</span>
+                              ${ev.isSupport ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-purple-100 text-purple-900">🤝 Support (+20đ)</span>` : ''}
+                              ${Number(ev.eggsAwarded || 0) > 0 ? `<span class="text-[11px] font-bold text-orange-700">🥚 +${ev.eggsAwarded} Trứng</span>` : ''}
                             </div>
                             <p class="text-xs text-stone-600 font-semibold">${escapeHTML(ev.note || 'Hoàn thành ca làm việc')}</p>
                             <p class="text-[10px] text-stone-400 font-bold">Người đánh giá: ${escapeHTML(evaluator ? (evaluator.englishName || evaluator.name) : 'Quản lý')}</p>
@@ -2847,7 +2839,6 @@
                 `}
               </div>
 
-              <!-- Sổ Cái Ngô Minh Bạch -->
               <div class="bg-white rounded-3xl p-4 sm:p-5 border-2 border-yellow-200 shadow-sm space-y-2.5">
                 <h4 class="font-display font-extrabold text-base text-amber-950">🌽 Sổ Cái Ngô Minh Bạch Cá Nhân</h4>
                 ${myCornLogs.length === 0 ? `<p class="text-xs text-stone-500">Chưa có biến động Ngô.</p>` : `
@@ -2870,22 +2861,14 @@
       `;
     }
 
-    function getAttendanceBadgeInfo(status) {
-      if (status === 'late') return { label: '⏰ Đi trễ (0đ)', cls: 'bg-amber-100 text-amber-900' };
-      if (status === 'early_leave') return { label: '🏃 Về sớm (0đ)', cls: 'bg-amber-100 text-amber-900' };
-      if (status === 'sick_no') return { label: '🤒 Sick-no (Loại EOTS)', cls: 'bg-sky-100 text-sky-900' };
-      if (status === 'no_show') return { label: '🚫 No-show (Loại EOTS)', cls: 'bg-rose-100 text-rose-900' };
-      return { label: '✅ Đúng giờ (+10đ)', cls: 'bg-emerald-100 text-emerald-900' };
-    }
-
     function petMyChicken(e) {
       const stage = document.getElementById('myChickenStage');
       const bubble = document.getElementById('chickenCheerBubble');
       const cheers = [
         '🐔 Cục tác! Hôm nay bùng nổ doanh số nhé!',
         '⭐ Hospitality 5 sao — khách bước vào là mỉm cười!',
-        '🔥 Giữ vững chuỗi đi làm đúng giờ & hỗ trợ đồng đội nào!',
-        '🌽 Tích Ngô từ đi đúng giờ, Support & Mini Game để đổi Trứng thôi!'
+        '🔥 Giữ vững chuỗi đúng giờ để bứt tốc Top Quý nào!',
+        '🌽 Chăm chỉ mỗi ca, tích Ngô đổi Trứng thôi!'
       ];
       if (stage) {
         stage.classList.remove('chicken-joy-jump');
@@ -2912,11 +2895,12 @@
       });
 
       user.eggs = Number(user.eggs || 0) + totalEggs;
+
       saveState(true);
       playFarmSound('golden');
       launchConfetti();
       if (e) spawnFloatingText(`+${totalEggs} 🥚 Trứng!`, e.clientX, e.clientY);
-      showToast(`🎉 Thu hoạch thành công +${totalEggs} Trứng vào kho!`, 'golden');
+      showToast(`🎉 Thu hoạch thành công +${totalEggs} 🥚 Trứng vào kho!`, 'golden');
       renderApp();
     }
 
@@ -2926,7 +2910,7 @@
       const ev = (appState.evaluations || []).find(x => x.id === evalId && x.targetUserId === user.id);
       if (!ev || ev.acknowledged) return;
       ev.acknowledged = true;
-      recordCornTransaction(user.id, 1, 'ack_kpi', `Xác nhận & tiếp thu phiếu ca ngày ${formatDateVN(ev.date)}`, user.name);
+      recordCornTransaction(user.id, 1, 'ack_kpi', `Xác nhận & tiếp thu phiếu đánh giá ngày ${formatDateVN(ev.date)}`, user.name);
       saveState(true);
       playFarmSound('collect');
       showToast('👍 Đã xác nhận góp ý & nhận +1 🌽 Ngô!', 'success');
@@ -2936,19 +2920,17 @@
     function exchangeCornToEgg(eggCount = 1) {
       const user = getCurrentUser();
       if (!user) return;
-      const maxEggs = Math.floor(Number(user.corn || 0) / 10);
-      const countToExchange = eggCount === 'all' ? maxEggs : Number(eggCount || 1);
-
-      if (countToExchange < 1 || maxEggs < countToExchange) {
-        showToast(`🌽 Cần đủ ${Math.max(10, countToExchange * 10)} Ngô để đổi ${Math.max(1, countToExchange)} Trứng!`, 'error');
+      const count = Math.max(1, Math.floor(Number(eggCount || 1)));
+      const cornCost = count * 10;
+      if (Number(user.corn || 0) < cornCost) {
+        showToast(`🌽 Cần đủ ${cornCost} Ngô để đổi ${count} Trứng!`, 'error');
         return;
       }
-      const cornCost = countToExchange * 10;
-      recordCornTransaction(user.id, -cornCost, 'exchange_egg', `Đổi nhanh ${cornCost} Ngô lấy ${countToExchange} Trứng`, user.name);
-      user.eggs = Number(user.eggs || 0) + countToExchange;
+      recordCornTransaction(user.id, -cornCost, 'exchange_egg', `Đổi ${cornCost} Ngô lấy ${count} Trứng`, user.name);
+      user.eggs = Number(user.eggs || 0) + count;
       saveState(true);
       playFarmSound('golden');
-      showToast(`🥚 Đổi nhanh thành công ${cornCost} Ngô → +${countToExchange} Trứng!`, 'golden');
+      showToast(`🥚 Đổi thành công ${cornCost} Ngô → +${count} Trứng!`, 'golden');
       renderApp();
     }
 
@@ -3298,7 +3280,7 @@
       }, 700);
     }
 
-    // ==================== TAB 2: CHẤM CA GỘP EOTS (3 TIÊU CHÍ) -> TOP 4 EOTM -> TOP 4 EOTQ ====================
+    // ==================== TAB 2: CHẤM CA 3 TIÊU CHÍ & EOTS • EOTM • EOTQ ====================
     function buildRewardCatalogEditorHTML(kind, items, headingText, hintText) {
       const list = Array.isArray(items) ? items : [];
       return `
@@ -3426,11 +3408,142 @@
       renderApp();
     }
 
+    function buildShiftCriteriaEditorHTML() {
+      const criteria = appState.shiftCriteria || DEFAULT_SHIFT_CRITERIA;
+      return `
+        <div class="p-4 rounded-3xl bg-purple-50/95 border-2 border-purple-400 shadow-inner space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h5 class="font-display font-extrabold text-base text-purple-950">✏️ Chỉnh Sửa 3 Tiêu Chí Chấm Ca &amp; Xét EOTS</h5>
+              <p class="text-[11px] font-semibold text-stone-600">Tiêu chí 1 (Hospitality) chỉnh linh động theo Focus nhà hàng; Tiêu chí 2 &amp; 3 gắn tự động với chuyên cần, Ngô, Trứng &amp; Support</p>
+            </div>
+            <button type="button" onclick="uiState.editingShiftCriteria=false; renderApp();"
+              class="px-2.5 py-1 rounded-xl bg-white border border-stone-300 text-stone-700 font-black text-xs hover:bg-stone-100">
+              ✕ Đóng
+            </button>
+          </div>
+          <div class="space-y-2">
+            ${criteria.map((lbl, idx) => `
+              <div class="flex items-center gap-2 bg-white p-2 rounded-2xl border border-purple-200">
+                <span class="px-2.5 py-1 rounded-xl bg-purple-700 text-white text-[11px] font-black shrink-0">Tiêu chí ${idx + 1}</span>
+                <input type="text" id="shiftCritInline_${idx}" value="${escapeHTML(lbl)}"
+                  class="flex-1 bg-purple-50/50 border border-purple-200 rounded-xl px-3 py-1.5 text-xs font-extrabold text-purple-950" />
+              </div>
+            `).join('')}
+          </div>
+          <div class="flex justify-end">
+            <button type="button" onclick="saveInlineShiftCriteria()"
+              class="px-4 py-2 rounded-xl bg-purple-700 hover:bg-purple-800 text-white font-black text-xs shadow">
+              💾 Lưu 3 Tiêu Chí &amp; Đồng Bộ
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    function saveInlineShiftCriteria() {
+      if (!hasFullControl(getCurrentUser())) return;
+      const next = [0, 1, 2].map(i => (document.getElementById(`shiftCritInline_${i}`)?.value || '').trim() || DEFAULT_SHIFT_CRITERIA[i]);
+      appState.shiftCriteria = next;
+      uiState.editingShiftCriteria = false;
+      saveState(true);
+      showToast('✅ Đã cập nhật 3 tiêu chí chấm ca & xét EOTS!', 'success');
+      renderApp();
+    }
+
+    function buildFairnessConfigEditorHTML(scope = 'eotm') {
+      const fc = Object.assign({}, DEFAULT_FAIRNESS_CONFIG, appState.fairnessConfig || {});
+      return `
+        <div class="p-4 sm:p-5 rounded-3xl bg-indigo-50/95 border-2 border-indigo-400 shadow-inner space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h5 class="font-display font-extrabold text-base text-indigo-950">⚖️ Cấu Hình Điều Kiện Sàn &amp; Cân Bằng Full-Time / Part-Time</h5>
+              <p class="text-[11px] font-semibold text-stone-600">Chỉnh sửa số ca tối thiểu, tỷ lệ đúng giờ, hệ số cân bằng điểm PT hoặc thêm điều kiện xét EOTM / EOTQ</p>
+            </div>
+            ${scope !== 'admin' ? `
+              <button type="button" onclick="uiState.editingFairnessRules=false; renderApp();"
+                class="px-2.5 py-1 rounded-xl bg-white border border-stone-300 text-stone-700 font-black text-xs hover:bg-stone-100">
+                ✕ Đóng
+              </button>
+            ` : ''}
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+            <div class="p-2.5 rounded-2xl bg-white border border-indigo-200">
+              <label class="block text-[11px] font-extrabold text-indigo-950 mb-1">🏅 EOTM: Ca tối thiểu Part-Time / tháng</label>
+              <input type="number" id="fcEotmPt_${scope}" value="${fc.eotmMinShiftsPT}" min="1" max="60"
+                class="w-full bg-indigo-50 border border-indigo-300 rounded-xl px-3 py-1.5 font-black text-indigo-950" />
+            </div>
+            <div class="p-2.5 rounded-2xl bg-white border border-indigo-200">
+              <label class="block text-[11px] font-extrabold text-indigo-950 mb-1">🏅 EOTM: Ca tối thiểu Full-Time / tháng</label>
+              <input type="number" id="fcEotmFt_${scope}" value="${fc.eotmMinShiftsFT}" min="1" max="60"
+                class="w-full bg-indigo-50 border border-indigo-300 rounded-xl px-3 py-1.5 font-black text-indigo-950" />
+            </div>
+            <div class="p-2.5 rounded-2xl bg-white border border-indigo-200">
+              <label class="block text-[11px] font-extrabold text-indigo-950 mb-1">👑 EOTQ: Số ca chuẩn quy đổi Quý</label>
+              <input type="number" id="fcEotqStd_${scope}" value="${fc.eotqStandardShifts}" min="10" max="120"
+                class="w-full bg-indigo-50 border border-indigo-300 rounded-xl px-3 py-1.5 font-black text-indigo-950" />
+            </div>
+            <div class="p-2.5 rounded-2xl bg-white border border-indigo-200">
+              <label class="block text-[11px] font-extrabold text-indigo-950 mb-1">👑 EOTQ: Ca tối thiểu Part-Time / quý</label>
+              <input type="number" id="fcEotqPt_${scope}" value="${fc.eotqMinShiftsPT}" min="1" max="120"
+                class="w-full bg-indigo-50 border border-indigo-300 rounded-xl px-3 py-1.5 font-black text-indigo-950" />
+            </div>
+            <div class="p-2.5 rounded-2xl bg-white border border-indigo-200">
+              <label class="block text-[11px] font-extrabold text-indigo-950 mb-1">👑 EOTQ: Ca tối thiểu Full-Time / quý</label>
+              <input type="number" id="fcEotqFt_${scope}" value="${fc.eotqMinShiftsFT}" min="1" max="120"
+                class="w-full bg-indigo-50 border border-indigo-300 rounded-xl px-3 py-1.5 font-black text-indigo-950" />
+            </div>
+            <div class="p-2.5 rounded-2xl bg-white border border-indigo-200">
+              <label class="block text-[11px] font-extrabold text-indigo-950 mb-1">⏰ EOTQ: Tỷ lệ đúng giờ yêu cầu (%)</label>
+              <input type="number" id="fcEotqPunc_${scope}" value="${fc.eotqMinPunctualRate}" min="50" max="100"
+                class="w-full bg-indigo-50 border border-indigo-300 rounded-xl px-3 py-1.5 font-black text-indigo-950" />
+            </div>
+            <div class="p-2.5 rounded-2xl bg-white border border-indigo-200">
+              <label class="block text-[11px] font-extrabold text-indigo-950 mb-1">🐔 Hệ số cân bằng điểm PT (Cấp Gà)</label>
+              <input type="number" id="fcPtMult_${scope}" value="${fc.ptChickenMultiplier}" min="1" max="3" step="0.05"
+                class="w-full bg-indigo-50 border border-indigo-300 rounded-xl px-3 py-1.5 font-black text-indigo-950" />
+            </div>
+            <div class="p-2.5 rounded-2xl bg-white border border-indigo-200 sm:col-span-2">
+              <label class="block text-[11px] font-extrabold text-indigo-950 mb-1">📝 Điều kiện xét duyệt bổ sung (tùy chỉnh)</label>
+              <input type="text" id="fcExtraNote_${scope}" value="${escapeHTML(fc.extraRuleNote || '')}" placeholder="VD: Không vi phạm đồng phục, hoàn thành checklist ca..."
+                class="w-full bg-indigo-50 border border-indigo-300 rounded-xl px-3 py-1.5 font-bold text-indigo-950" />
+            </div>
+          </div>
+
+          <div class="flex justify-end">
+            <button type="button" onclick="saveFairnessConfig('${scope}')"
+              class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs shadow">
+              💾 Lưu Điều Kiện Sàn &amp; Đồng Bộ
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    function saveFairnessConfig(scope = 'eotm') {
+      if (!hasFullControl(getCurrentUser())) return;
+      appState.fairnessConfig = {
+        eotmMinShiftsPT: Math.max(1, Number(document.getElementById(`fcEotmPt_${scope}`)?.value) || 10),
+        eotmMinShiftsFT: Math.max(1, Number(document.getElementById(`fcEotmFt_${scope}`)?.value) || 20),
+        eotqStandardShifts: Math.max(10, Number(document.getElementById(`fcEotqStd_${scope}`)?.value) || 60),
+        eotqMinShiftsPT: Math.max(1, Number(document.getElementById(`fcEotqPt_${scope}`)?.value) || 35),
+        eotqMinShiftsFT: Math.max(1, Number(document.getElementById(`fcEotqFt_${scope}`)?.value) || 65),
+        eotqMinPunctualRate: Math.max(50, Math.min(100, Number(document.getElementById(`fcEotqPunc_${scope}`)?.value) || 100)),
+        ptChickenMultiplier: Math.max(1, Number(document.getElementById(`fcPtMult_${scope}`)?.value) || 1.45),
+        extraRuleNote: (document.getElementById(`fcExtraNote_${scope}`)?.value || '').trim()
+      };
+      uiState.editingFairnessRules = false;
+      saveState(true);
+      showToast('✅ Đã lưu điều kiện sàn FT/PT & đồng bộ Cloud!', 'success');
+      renderApp();
+    }
+
     function buildRecognitionTabHTML(user) {
       const subTabs = [
-        { id: 'eots', label: '🌟 Chấm Ca & EOTS (3 Tiêu Chí)' },
-        { id: 'eotm', label: '🏅 EOTM (Top 4 Tỷ Lệ EOTS/Ca)' },
-        { id: 'eotq', label: '👑 EOTQ (Top 4 Chuẩn Hóa Quý)' }
+        { id: 'eots', label: '🌟 Chấm Ca & EOTS Cuối Ca' },
+        { id: 'eotm', label: '🏅 EOTM Xuất Sắc Tháng' },
+        { id: 'eotq', label: '👑 EOTQ Xuất Sắc Quý' }
       ];
 
       let inner = '';
@@ -3442,8 +3555,8 @@
         <div class="space-y-4">
           <div class="bg-white rounded-3xl p-4 border-2 border-amber-200 shadow-sm flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 class="font-display font-extrabold text-xl text-amber-950">🌟 Chấm Ca Nhanh &amp; Chuỗi Vinh Danh EOTS → EOTM → EOTQ</h3>
-              <p class="text-xs font-semibold text-stone-500">Gộp chấm điểm ca &amp; xét EOTS 3 tiêu chí • Voucher EOTS HSD 7 ngày • Top 4 EOTM &amp; Top 4 EOTQ tự động lọc công bằng FT &amp; PT</p>
+              <h3 class="font-display font-extrabold text-xl text-amber-950">🌟 Chấm Ca 3 Tiêu Chí &amp; Vinh Danh EOTS → EOTM → EOTQ</h3>
+              <p class="text-xs font-semibold text-stone-500">Chấm ca nhanh 3 tiêu chí • Tự động chọn #1 tổng 3 tiêu chí làm EOTS (⏳ HSD 7 ngày) • Lọc Top 4 EOTM &amp; EOTQ công bằng FT/PT</p>
             </div>
             <div class="flex flex-wrap gap-1.5">
               ${subTabs.map(t => `
@@ -3459,67 +3572,25 @@
       `;
     }
 
-    function ensureShiftBatchState(crewList) {
-      crewList.forEach(u => {
-        if (!shiftBatchMap[u.id]) {
-          shiftBatchMap[u.id] = {
-            checked: false,
-            hospitality: 9,
-            attendance: 'punctual',
-            support: false
-          };
-        }
-      });
-    }
-
-    function buildShiftCriteriaEditorHTML() {
-      const criteria = appState.shiftCriteria || DEFAULT_SHIFT_CRITERIA;
-      return `
-        <div class="p-4 rounded-3xl bg-purple-50/90 border-2 border-purple-300 shadow-inner space-y-3">
-          <div class="flex items-center justify-between">
-            <div>
-              <h5 class="font-display font-extrabold text-base text-purple-950">📝 Chỉnh Sửa 3 Tiêu Chí Chấm Ca &amp; EOTS (Admin &amp; CHT)</h5>
-              <p class="text-[11px] font-semibold text-stone-600">Tiêu chí 1 điều chỉnh linh động theo Focus Hospitality của nhà hàng • Tiêu chí 2 &amp; 3 giữ logic Chuyên cần &amp; Support</p>
-            </div>
-            <button type="button" onclick="uiState.editingShiftCriteria=false; renderApp();" class="px-2.5 py-1 rounded-xl bg-white border border-stone-300 text-xs font-black">✕ Đóng</button>
-          </div>
-          <div class="space-y-2">
-            ${criteria.map((c, idx) => `
-              <div class="flex items-center gap-2">
-                <span class="px-2.5 py-1 rounded-xl bg-purple-700 text-white text-xs font-black shrink-0">Tiêu chí ${idx + 1}</span>
-                <input type="text" id="shiftCritEdit_${idx}" value="${escapeHTML(c)}" class="flex-1 bg-white border border-purple-300 rounded-xl px-3 py-1.5 text-xs font-bold" />
-              </div>
-            `).join('')}
-          </div>
-          <div class="flex justify-end">
-            <button type="button" onclick="saveShiftCriteriaInline()" class="px-4 py-2 rounded-xl bg-purple-700 hover:bg-purple-800 text-white font-black text-xs shadow">
-              💾 Lưu 3 Tiêu Chí &amp; Đồng Bộ
-            </button>
-          </div>
-        </div>
-      `;
-    }
-
-    function saveShiftCriteriaInline() {
-      if (!hasFullControl(getCurrentUser())) return;
-      const next = [0, 1, 2].map(i => (document.getElementById(`shiftCritEdit_${i}`)?.value || '').trim() || DEFAULT_SHIFT_CRITERIA[i]);
-      appState.shiftCriteria = next;
-      uiState.editingShiftCriteria = false;
-      saveState(true);
-      showToast('✅ Đã cập nhật 3 tiêu chí chấm ca & đồng bộ Google Sheets!', 'success');
-      renderApp();
-    }
-
     function buildEotsSubTabHTML(user) {
       const crewCandidates = (appState.users || []).filter(u => u.active && isCrewGroup(u.role));
-      ensureShiftBatchState(crewCandidates);
       const criteria = appState.shiftCriteria || DEFAULT_SHIFT_CRITERIA;
       const catalog = appState.eotsCatalog || [];
-      const logs = (appState.eotsLogs || []).slice().reverse().slice(0, 10);
-
+      const logs = (appState.eotsLogs || []).slice().reverse().slice(0, 12);
       const evalDate = uiState.shiftEvalDate || getTodayISO();
       const evalShift = uiState.shiftEvalShift || SHIFT_OPTIONS[0];
       const kw = (uiState.shiftEvalSearch || '').trim().toLowerCase();
+
+      crewCandidates.forEach(u => {
+        if (!shiftBatchMap[u.id]) {
+          shiftBatchMap[u.id] = {
+            checked: false,
+            hospScore: 9,
+            attendanceType: 'punctual',
+            isSupport: false
+          };
+        }
+      });
 
       const filteredCrew = crewCandidates.filter(u =>
         !kw ||
@@ -3528,19 +3599,22 @@
         String(u.englishName || '').toLowerCase().includes(kw)
       );
 
-      // Lọc & xếp hạng ứng viên EOTS tự động từ phiếu chấm của ngày & ca đang chọn
+      // Lọc ứng viên EOTS của ngày/ca đang chọn: loại Sick-no và No-show, xếp hạng theo TỔNG ĐIỂM 3 TIÊU CHÍ
       const dayShiftEvals = (appState.evaluations || []).filter(ev => ev.date === evalDate && (!ev.shiftLabel || ev.shiftLabel === evalShift));
-      const eligibleRanked = dayShiftEvals
-        .filter(ev => !ev.eotsDisqualified && ev.attendanceStatus !== 'sick_no' && ev.attendanceStatus !== 'no_show')
-        .map(ev => {
-          const u = appState.users.find(x => x.id === ev.targetUserId);
-          return u && isCrewGroup(u.role) ? { u, ev } : null;
-        })
-        .filter(Boolean)
-        .sort((a, b) => Number(b.ev.total || 0) - Number(a.ev.total || 0) || Number(b.ev.hospitalityScore || 0) - Number(a.ev.hospitalityScore || 0));
+      const rankedEotsCandidates = crewCandidates.map(u => {
+        const ev = dayShiftEvals.slice().reverse().find(x => x.targetUserId === u.id);
+        if (!ev) return null;
+        if (ev.disqualifiedEots || ev.attendanceType === 'sick_no' || ev.attendanceType === 'no_show') return null;
+        return {
+          u,
+          ev,
+          totalScore: Number(ev.total || 0),
+          hospScore: Number(ev.hospScore || 0),
+          isSupport: Boolean(ev.isSupport)
+        };
+      }).filter(Boolean).sort((a, b) => b.totalScore - a.totalScore || b.hospScore - a.hospScore);
 
-      const topEotsCandidate = eligibleRanked[0] || null;
-      const selectedCount = Object.values(shiftBatchMap).filter(x => x.checked).length;
+      const top1Candidate = rankedEotsCandidates[0] || null;
 
       return `
         <div class="space-y-4">
@@ -3548,16 +3622,20 @@
           ${hasFullControl(user) && uiState.editingEotsRewards ? buildRewardCatalogEditorHTML(
             'eots',
             catalog,
-            '🎁 Chỉnh Sửa Danh Mục Phần Thưởng Voucher EOTS (HSD 7 Ngày)',
-            'Thêm, sửa tên món/combo hoặc điều chỉnh hạn mức tiền tối đa cho Voucher EOTS (không quy đổi tiền mặt)'
+            '🎁 Chỉnh Sửa Danh Mục Phần Thưởng Voucher EOTS (⏳ HSD 7 Ngày)',
+            'Thêm, sửa tên món/combo hoặc điều chỉnh hạn mức tiền tối đa cho Voucher EOTS'
           ) : ''}
 
           ${canScoreShiftAndEots(user) ? `
-            <div class="bg-white rounded-3xl p-4 sm:p-5 border-2 border-amber-300 shadow-sm space-y-4">
+            <div class="bg-white rounded-3xl p-4 sm:p-5 border-2 border-emerald-300 shadow-sm space-y-3.5">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h4 class="font-display font-extrabold text-lg text-amber-950">⚡ Chấm Ca Nhanh 3 Tiêu Chí &amp; Tự Chọn EOTS Cao Nhất</h4>
-                  <p class="text-xs font-semibold text-stone-500">Đi về đúng giờ nhận +1 🌽 Ngô • Support cộng thêm +10đ &amp; +2 🌽 Ngô • Tự lọc #1 tổng điểm 3 tiêu chí trao EOTS</p>
+                  <h4 class="font-display font-extrabold text-lg text-emerald-950">⚡ Chấm Ca Nhanh &amp; Đánh Giá EOTS 3 Tiêu Chí</h4>
+                  <p class="text-xs font-semibold text-stone-500">
+                    1️⃣ <strong>${escapeHTML(criteria[0])}</strong> (0–10đ) •
+                    2️⃣ <strong>Giờ giấc</strong> (Đi về đúng giờ: +40đ, +1🌽 &amp; 🥚 Trứng; Trễ/Về sớm: 0đ; Sick-no/No-show: Loại EOTS) •
+                    3️⃣ <strong>Teamwork Support</strong> (+20đ &amp; +2🌽)
+                  </p>
                 </div>
                 ${hasFullControl(user) ? `
                   <div class="flex flex-wrap gap-1.5">
@@ -3573,98 +3651,70 @@
                 ` : ''}
               </div>
 
-              <!-- Khung giải thích 3 tiêu chí -->
-              <div class="grid grid-cols-1 md:grid-cols-3 gap-2 text-xs">
-                <div class="p-2.5 rounded-2xl bg-amber-50 border border-amber-200">
-                  <div class="font-black text-amber-950">1️⃣ ${escapeHTML(criteria[0])}</div>
-                  <div class="text-[11px] text-stone-600 mt-0.5">Chấm điểm <strong>0 – 10đ</strong> theo thái độ phục vụ khách</div>
-                </div>
-                <div class="p-2.5 rounded-2xl bg-emerald-50 border border-emerald-200">
-                  <div class="font-black text-emerald-950">2️⃣ ${escapeHTML(criteria[1])}</div>
-                  <div class="text-[11px] text-stone-600 mt-0.5">Đúng giờ: <strong>10đ + 1 🌽 Ngô</strong> • Trễ/Về sớm: <strong>0đ</strong> • Sick-no/No-show: <strong>Loại EOTS</strong></div>
-                </div>
-                <div class="p-2.5 rounded-2xl bg-purple-50 border border-purple-200">
-                  <div class="font-black text-purple-950">3️⃣ ${escapeHTML(criteria[2])}</div>
-                  <div class="text-[11px] text-stone-600 mt-0.5">Ở lại support / tinh thần support: <strong>+10đ &amp; +2 🌽 Ngô</strong></div>
-                </div>
-              </div>
-
-              <!-- Thanh chọn Ngày, Ca (Ca Sáng / Ca Mid / Ca Tối) & Tìm nhanh -->
-              <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 bg-amber-50/70 p-3 rounded-2xl border border-amber-200">
+              <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 bg-emerald-50/80 p-3 rounded-2xl border border-emerald-200">
                 <div class="sm:col-span-3">
-                  <label class="block text-[11px] font-extrabold text-amber-950 mb-1">Ngày làm việc</label>
+                  <label class="block text-[11px] font-extrabold text-emerald-950 mb-1">Ngày làm việc</label>
                   <input type="date" value="${evalDate}" onchange="uiState.shiftEvalDate=this.value; renderApp();"
-                    class="w-full bg-white border border-amber-300 rounded-xl px-3 py-2 text-xs font-bold" />
+                    class="w-full bg-white border border-emerald-300 rounded-xl px-3 py-1.5 text-xs font-bold" />
                 </div>
                 <div class="sm:col-span-3">
-                  <label class="block text-[11px] font-extrabold text-amber-950 mb-1">Ca làm việc *</label>
+                  <label class="block text-[11px] font-extrabold text-emerald-950 mb-1">Chọn Ca (3 Ca)</label>
                   <select onchange="uiState.shiftEvalShift=this.value; renderApp();"
-                    class="w-full bg-white border border-amber-300 rounded-xl px-3 py-2 text-xs font-black text-amber-950">
+                    class="w-full bg-white border border-emerald-300 rounded-xl px-3 py-1.5 text-xs font-black text-amber-950">
                     ${SHIFT_OPTIONS.map(s => `<option value="${s}" ${evalShift === s ? 'selected' : ''}>${s}</option>`).join('')}
                   </select>
                 </div>
-                <div class="sm:col-span-4">
-                  <label class="block text-[11px] font-extrabold text-amber-950 mb-1">Tìm Crew / Crew Trainer</label>
+                <div class="sm:col-span-3">
+                  <label class="block text-[11px] font-extrabold text-emerald-950 mb-1">Tìm nhanh Crew / CT</label>
                   <input type="text" value="${escapeHTML(uiState.shiftEvalSearch)}" oninput="uiState.shiftEvalSearch=this.value; renderApp();"
-                    placeholder="Nhập tên hoặc mã NV..." class="w-full bg-white border border-amber-300 rounded-xl px-3 py-2 text-xs font-bold" />
+                    placeholder="Tên hoặc mã NV..." class="w-full bg-white border border-emerald-300 rounded-xl px-3 py-1.5 text-xs font-bold" />
                 </div>
-                <div class="sm:col-span-2 flex items-end gap-1">
-                  <button type="button" onclick="toggleAllShiftBatch(true)" class="flex-1 py-2 px-2 rounded-xl bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-black text-[11px]">Chọn hết</button>
-                  <button type="button" onclick="toggleAllShiftBatch(false)" class="flex-1 py-2 px-2 rounded-xl bg-stone-200 hover:bg-stone-300 text-stone-700 font-black text-[11px]">Bỏ chọn</button>
+                <div class="sm:col-span-3 flex items-end gap-1.5">
+                  <button type="button" onclick="toggleAllShiftBatch(true)" class="flex-1 bg-emerald-200 hover:bg-emerald-300 text-emerald-950 font-black text-[11px] py-2 px-2 rounded-xl">Chọn hết</button>
+                  <button type="button" onclick="toggleAllShiftBatch(false)" class="flex-1 bg-stone-200 hover:bg-stone-300 text-stone-700 font-black text-[11px] py-2 px-2 rounded-xl">Bỏ chọn</button>
                 </div>
               </div>
 
-              <!-- Danh sách chấm nhanh từng nhân sự trong ca -->
-              <div class="space-y-2 max-h-[380px] overflow-y-auto pr-1">
+              <div class="space-y-2 max-h-[46vh] overflow-y-auto pr-1">
                 ${filteredCrew.map(u => {
-                  const st = shiftBatchMap[u.id];
+                  const row = shiftBatchMap[u.id] || { checked: false, hospScore: 9, attendanceType: 'punctual', isSupport: false };
+                  const res = calcThreeCriteriaShiftResult(row.hospScore, row.attendanceType, row.isSupport);
                   const rm = ROLE_META[u.role] || ROLE_META.staff;
-                  const calc = calcThreeCriteriaShiftResult(st.hospitality, st.attendance, st.support);
                   return `
-                    <div class="p-3 rounded-2xl border-2 ${st.checked ? 'bg-amber-50/90 border-amber-400' : 'bg-white border-stone-200'} flex flex-wrap items-center justify-between gap-2.5">
+                    <div class="p-3 rounded-2xl border-2 ${row.checked ? 'bg-amber-50/90 border-amber-400' : 'bg-white border-stone-200'} flex flex-wrap items-center justify-between gap-2.5">
                       <label class="flex items-center gap-2.5 cursor-pointer min-w-[180px]">
-                        <input type="checkbox" ${st.checked ? 'checked' : ''}
-                          onchange="shiftBatchMap['${u.id}'].checked=this.checked; renderApp();"
-                          class="w-4 h-4 accent-amber-600" />
+                        <input type="checkbox" ${row.checked ? 'checked' : ''} onchange="shiftBatchMap['${u.id}'].checked=this.checked; renderApp();" class="w-4 h-4 accent-emerald-600" />
                         <div>
-                          <div class="flex items-center gap-1.5">
-                            <span class="text-xs font-black text-amber-950">${escapeHTML(u.name)}</span>
-                            <span class="px-1.5 py-0.5 rounded-full text-[10px] font-black border ${rm.badge}">${rm.short}</span>
-                          </div>
-                          <div class="text-[10px] font-bold text-stone-400">${escapeHTML(u.code)}</div>
+                          <div class="text-xs font-black text-amber-950">${escapeHTML(u.name)} <span class="px-1.5 py-0.5 rounded-full text-[10px] font-black border ml-1 ${rm.badge}">${rm.short}</span></div>
+                          <div class="text-[10px] text-stone-400 font-bold">${escapeHTML(u.code)} • ${u.workType === 'part_time' ? 'Part-Time' : 'Full-Time'}</div>
                         </div>
                       </label>
 
                       <div class="flex flex-wrap items-center gap-2">
-                        <!-- Tiêu chí 1: Hospitality -->
-                        <div class="flex items-center gap-1 bg-white px-2.5 py-1 rounded-xl border border-amber-300">
+                        <div class="flex items-center gap-1 bg-white px-2 py-1 rounded-xl border border-amber-300">
                           <span class="text-[10px] font-extrabold text-amber-900">1. Hospitality:</span>
-                          <select onchange="shiftBatchMap['${u.id}'].hospitality=Number(this.value); shiftBatchMap['${u.id}'].checked=true; renderApp();"
-                            class="text-xs font-black text-amber-950 bg-transparent focus:outline-none">
-                            ${[10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0].map(v => `<option value="${v}" ${st.hospitality === v ? 'selected' : ''}>${v}/10đ</option>`).join('')}
+                          <select onchange="shiftBatchMap['${u.id}'].hospScore=Number(this.value); shiftBatchMap['${u.id}'].checked=true; renderApp();"
+                            class="text-xs font-black text-amber-950 bg-transparent">
+                            ${[10,9,8,7,6,5,4,3,2,1,0].map(v => `<option value="${v}" ${row.hospScore === v ? 'selected' : ''}>${v}/10đ</option>`).join('')}
                           </select>
                         </div>
 
-                        <!-- Tiêu chí 2: Chuyên cần & Giờ giấc -->
-                        <select onchange="shiftBatchMap['${u.id}'].attendance=this.value; shiftBatchMap['${u.id}'].checked=true; renderApp();"
-                          class="px-2.5 py-1.5 rounded-xl border border-emerald-300 bg-white text-xs font-black text-emerald-950">
-                          <option value="punctual" ${st.attendance === 'punctual' ? 'selected' : ''}>✅ Đi về đúng giờ (+10đ • +1🌽)</option>
-                          <option value="late" ${st.attendance === 'late' ? 'selected' : ''}>⏰ Đi trễ (0đ • 0🌽)</option>
-                          <option value="early_leave" ${st.attendance === 'early_leave' ? 'selected' : ''}>🏃 Về sớm (0đ • 0🌽)</option>
-                          <option value="sick_no" ${st.attendance === 'sick_no' ? 'selected' : ''}>🤒 Sick-no (Loại EOTS • 0🌽)</option>
-                          <option value="no_show" ${st.attendance === 'no_show' ? 'selected' : ''}>🚫 No-show (Loại EOTS • 0🌽)</option>
+                        <select onchange="shiftBatchMap['${u.id}'].attendanceType=this.value; shiftBatchMap['${u.id}'].checked=true; renderApp();"
+                          class="bg-white border border-sky-300 rounded-xl px-2.5 py-1 text-xs font-extrabold text-sky-950">
+                          <option value="punctual" ${row.attendanceType === 'punctual' ? 'selected' : ''}>2. ✅ Đi về đúng giờ (+40đ &amp; +1🌽)</option>
+                          <option value="late" ${row.attendanceType === 'late' ? 'selected' : ''}>2. ⏰ Đi trễ (0đ TC2)</option>
+                          <option value="early_leave" ${row.attendanceType === 'early_leave' ? 'selected' : ''}>2. 🏃 Về sớm (0đ TC2)</option>
+                          <option value="sick_no" ${row.attendanceType === 'sick_no' ? 'selected' : ''}>2. 🤒 Sick-no (Loại EOTS)</option>
+                          <option value="no_show" ${row.attendanceType === 'no_show' ? 'selected' : ''}>2. 🚫 No-show (Loại EOTS)</option>
                         </select>
 
-                        <!-- Tiêu chí 3: Support -->
-                        <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border ${st.support ? 'bg-purple-600 text-white border-purple-700' : 'bg-purple-50 text-purple-950 border-purple-200'} text-xs font-black cursor-pointer">
-                          <input type="checkbox" ${st.support ? 'checked' : ''}
-                            onchange="shiftBatchMap['${u.id}'].support=this.checked; shiftBatchMap['${u.id}'].checked=true; renderApp();" />
-                          <span>🤝 Support (+10đ &amp; +2🌽)</span>
+                        <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl ${row.isSupport ? 'bg-purple-600 text-white' : 'bg-purple-50 text-purple-900 border border-purple-200'} text-xs font-black cursor-pointer">
+                          <input type="checkbox" ${row.isSupport ? 'checked' : ''} onchange="shiftBatchMap['${u.id}'].isSupport=this.checked; shiftBatchMap['${u.id}'].checked=true; renderApp();" />
+                          <span>3. 🤝 Support (+20đ &amp; +2🌽)</span>
                         </label>
 
-                        <!-- Tóm tắt điểm & Ngô -->
-                        <span class="px-2.5 py-1 rounded-xl text-[11px] font-black ${calc.eotsDisqualified ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-900'}">
-                          ${calc.eotsDisqualified ? '🚫 Loại EOTS' : `Tổng: ${calc.total}/30đ`} • ${calc.cornAwarded > 0 ? `+${calc.cornAwarded}🌽` : '0🌽'}
+                        <span class="px-2.5 py-1 rounded-xl text-xs font-black ${res.disqualifiedEots ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-900'}">
+                          ${res.total}/100đ ${res.eggsAwarded > 0 ? `• 🥚+${res.eggsAwarded}` : ''} ${res.cornDelta > 0 ? `• 🌽+${res.cornDelta}` : ''}
                         </span>
                       </div>
                     </div>
@@ -3672,70 +3722,63 @@
                 }).join('')}
               </div>
 
-              <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-amber-200">
-                <span class="text-xs font-extrabold text-amber-900">Đã chọn: <strong>${selectedCount}</strong> nhân sự cho <strong>${escapeHTML(evalShift)}</strong> (${formatDateVN(evalDate)})</span>
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-200">
+                <span class="text-xs font-extrabold text-emerald-800">💡 Sau khi lưu điểm ca, hệ thống tự động xếp hạng tổng 3 tiêu chí để chọn #1 EOTS bên dưới.</span>
                 <button type="button" onclick="submitThreeCriteriaShiftBatch()"
-                  class="px-5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-black text-xs shadow-md">
-                  ✅ Lưu Điểm Ca (${selectedCount} Nhân Sự) &amp; Lọc Top EOTS
+                  class="px-5 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-black text-xs shadow-md">
+                  ✅ Lưu Điểm Ca (${evalShift}) &amp; Cập Nhật Xếp Hạng EOTS
                 </button>
               </div>
             </div>
           ` : ''}
 
-          <!-- Khung Tự Động Chọn EOTS Cao Nhất Tổng 3 Tiêu Chí & Lịch Sử EOTS -->
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div class="lg:col-span-6 bg-white rounded-3xl p-5 border-2 border-rose-300 shadow-sm space-y-3">
+            <div class="lg:col-span-6 bg-white rounded-3xl p-5 border-2 border-amber-300 shadow-sm space-y-3">
               <div class="flex items-center justify-between">
-                <h4 class="font-display font-extrabold text-lg text-rose-950">🏆 Tự Chọn EOTS Cao Nhất (${escapeHTML(evalShift)})</h4>
-                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-rose-100 text-rose-800">⏳ Voucher HSD 7 ngày</span>
+                <h4 class="font-display font-extrabold text-lg text-amber-950">🌟 Tự Động Chọn EOTS (${evalShift} • ${formatDateVN(evalDate)})</h4>
+                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-rose-100 text-rose-900">⏳ HSD Voucher: 7 ngày</span>
               </div>
 
-              ${eligibleRanked.length === 0 ? `
-                <div class="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 text-xs text-stone-600 font-semibold">
-                  Chưa có dữ liệu chấm ca hợp lệ cho <strong>${escapeHTML(evalShift)}</strong> ngày ${formatDateVN(evalDate)}. Hãy chấm điểm ở khung phía trên để hệ thống tự lọc người cao nhất!
-                </div>
+              ${!top1Candidate ? `
+                <p class="text-xs text-stone-500">Chưa có ứng viên EOTS hợp lệ trong <strong>${evalShift}</strong> ngày ${formatDateVN(evalDate)}. Hãy chấm điểm ca ở bảng trên!</p>
               ` : `
-                <div class="p-3.5 rounded-2xl bg-gradient-to-r from-amber-100 via-yellow-50 to-rose-100 border-2 border-amber-400 space-y-2">
+                <div class="p-4 rounded-2xl bg-gradient-to-r from-amber-100 via-yellow-50 to-orange-100 border-2 border-amber-400 space-y-2.5">
                   <div class="flex items-center justify-between">
-                    <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-rose-600 text-white">👑 #1 CAO NHẤT TỔNG 3 TIÊU CHÍ • ĐỀ XUẤT EOTS</span>
-                    <span class="font-display font-extrabold text-base text-amber-950">${topEotsCandidate.ev.total}/30 điểm</span>
+                    <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-white">🥇 #1 CAO NHẤT TỔNG 3 TIÊU CHÍ</span>
+                    <span class="font-display font-extrabold text-xl text-amber-950">${top1Candidate.totalScore}/100đ</span>
                   </div>
-                  <div class="text-sm font-black text-amber-950">
-                    ${escapeHTML(topEotsCandidate.u.name)} (${escapeHTML(topEotsCandidate.u.code)})
-                    <span class="text-xs font-bold text-stone-600 block">
-                      Hospitality: ${topEotsCandidate.ev.hospitalityScore}/10đ • Chuyên cần: ${topEotsCandidate.ev.attendanceScore}/10đ • Support: ${topEotsCandidate.ev.supportScore}/10đ
-                    </span>
+                  <div class="text-sm font-black text-amber-950">${escapeHTML(top1Candidate.u.name)} (${escapeHTML(top1Candidate.u.code)})</div>
+                  <div class="text-xs font-bold text-stone-600">
+                    Hospitality: ${top1Candidate.hospScore}/10đ • Giờ giấc: ${top1Candidate.ev.attendanceType === 'punctual' ? 'Đúng giờ' : 'Trễ/Về sớm'} • Support: ${top1Candidate.isSupport ? 'Có (+20đ)' : 'Không'}
                   </div>
 
                   ${canScoreShiftAndEots(user) ? `
-                    <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1">
-                      <div class="sm:col-span-4">
-                        <select id="autoEotsShiftSelect" class="w-full bg-white border border-amber-300 rounded-xl px-2.5 py-2 text-xs font-black text-amber-950">
-                          ${SHIFT_OPTIONS.map(s => `<option value="${s}" ${evalShift === s ? 'selected' : ''}>${s}</option>`).join('')}
-                        </select>
-                      </div>
-                      <div class="sm:col-span-8">
-                        <select id="autoEotsGiftSelect" class="w-full bg-white border border-rose-300 rounded-xl px-2.5 py-2 text-xs font-black text-rose-950">
+                    <div class="pt-1 space-y-2">
+                      <div>
+                        <label class="block text-[11px] font-extrabold text-amber-950 mb-1">Chọn Voucher phần ăn/uống EOTS (⏳ HSD 7 ngày):</label>
+                        <select id="autoEotsGiftSelect" class="w-full bg-white border border-rose-300 rounded-xl px-3 py-2 text-xs font-extrabold text-rose-950">
                           ${catalog.map(g => `<option value="${g.id}">${g.icon} ${escapeHTML(g.name)} (Dưới ${formatVND(g.valueVnd)})</option>`).join('')}
                         </select>
                       </div>
+                      <button type="button" onclick="awardAutoTopEots('${top1Candidate.u.id}', ${top1Candidate.totalScore})"
+                        class="w-full py-2.5 rounded-2xl bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-600 hover:to-rose-600 text-white font-black text-xs shadow">
+                        🌟 Trao Danh Hiệu EOTS (+${EOTS_BONUS_POINTS}đ &amp; Voucher HSD 7 Ngày)
+                      </button>
                     </div>
-                    <button type="button" onclick="awardAutoTopEots('${topEotsCandidate.u.id}', ${topEotsCandidate.ev.total})"
-                      class="w-full py-2.5 rounded-2xl bg-gradient-to-r from-amber-500 to-rose-600 hover:from-amber-600 hover:to-rose-700 text-white font-black text-xs shadow">
-                      🌟 Xác Nhận Trao EOTS (+${EOTS_BONUS_POINTS}đ &amp; Voucher HSD 7 Ngày) Cho ${escapeHTML(topEotsCandidate.u.englishName || topEotsCandidate.u.name)}
-                    </button>
                   ` : ''}
                 </div>
 
-                <div class="space-y-1.5">
-                  <div class="text-[11px] font-black text-stone-500">Bảng xếp hạng ứng viên hợp lệ trong ca (đã loại Sick-no &amp; No-show):</div>
-                  ${eligibleRanked.map((item, idx) => `
-                    <div class="flex items-center justify-between px-3 py-2 rounded-xl ${idx === 0 ? 'bg-amber-50 border border-amber-300' : 'bg-stone-50'} text-xs">
-                      <span class="font-extrabold text-amber-950">#${idx + 1} ${escapeHTML(item.u.name)} (${escapeHTML(item.u.code)})</span>
-                      <span class="font-black text-emerald-800">${item.ev.total}/30đ (H:${item.ev.hospitalityScore} • CC:${item.ev.attendanceScore} • SP:${item.ev.supportScore})</span>
-                    </div>
-                  `).join('')}
-                </div>
+                ${rankedEotsCandidates.length > 1 ? `
+                  <div class="space-y-1.5 pt-1">
+                    <div class="text-[11px] font-black text-stone-600">📊 Bảng xếp hạng tổng 3 tiêu chí ca này:</div>
+                    ${rankedEotsCandidates.slice(1, 5).map((r, i) => `
+                      <div class="flex items-center justify-between text-xs py-1.5 px-3 rounded-xl bg-stone-50 border border-stone-200">
+                        <span class="font-bold text-stone-700">#${i + 2} ${escapeHTML(r.u.name)} (${escapeHTML(r.u.code)})</span>
+                        <span class="font-black text-amber-900">${r.totalScore}/100đ</span>
+                      </div>
+                    `).join('')}
+                  </div>
+                ` : ''}
               `}
             </div>
 
@@ -3746,9 +3789,9 @@
                   ${logs.map(l => `
                     <div class="p-3 rounded-2xl bg-amber-50/70 border border-amber-200 flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <div class="text-xs font-black text-amber-950">${escapeHTML(l.userName)} (${escapeHTML(l.userCode)}) • ${formatDateVN(l.date)} ${l.shiftLabel ? `(${escapeHTML(l.shiftLabel)})` : ''}</div>
+                        <div class="text-xs font-black text-amber-950">${escapeHTML(l.userName)} (${escapeHTML(l.userCode)}) • ${escapeHTML(l.shiftLabel || '')} (${formatDateVN(l.date)})</div>
                         <div class="text-[11px] font-bold text-rose-700">${escapeHTML(l.rewardName)} (Dưới ${formatVND(l.valueVnd)} • ⏳ HSD 7 ngày)</div>
-                        <div class="text-[10px] text-stone-500">Tổng điểm ca: ${l.score}/${l.maxScore || 30}đ • Xác nhận: ${escapeHTML(l.confirmedBy)}</div>
+                        <div class="text-[10px] text-stone-500">Tổng 3 tiêu chí: ${l.score}/${l.maxScore || 100}đ • Xác nhận: ${escapeHTML(l.confirmedBy)}</div>
                       </div>
                       <span class="px-2.5 py-1 rounded-full text-[11px] font-black bg-emerald-100 text-emerald-900">+${l.bonusPoints || EOTS_BONUS_POINTS}đ BXH</span>
                     </div>
@@ -3762,10 +3805,8 @@
     }
 
     function toggleAllShiftBatch(val) {
-      const crewCandidates = (appState.users || []).filter(u => u.active && isCrewGroup(u.role));
-      ensureShiftBatchState(crewCandidates);
-      crewCandidates.forEach(u => {
-        shiftBatchMap[u.id].checked = Boolean(val);
+      Object.keys(shiftBatchMap).forEach(uid => {
+        shiftBatchMap[uid].checked = val;
       });
       renderApp();
     }
@@ -3775,103 +3816,93 @@
       if (!canScoreShiftAndEots(currentUser)) return;
       const date = uiState.shiftEvalDate || getTodayISO();
       const shiftLabel = uiState.shiftEvalShift || SHIFT_OPTIONS[0];
-      const now = Date.now();
       let count = 0;
 
-      Object.entries(shiftBatchMap).forEach(([uid, st]) => {
-        if (!st || !st.checked) return;
-        const target = (appState.users || []).find(u => u.id === uid && u.active);
+      Object.entries(shiftBatchMap).forEach(([uid, row]) => {
+        if (!row.checked) return;
+        const target = appState.users.find(u => u.id === uid && u.active);
         if (!target) return;
         count++;
 
-        const res = calcThreeCriteriaShiftResult(st.hospitality, st.attendance, st.support);
-        const attText = res.attendanceStatus === 'punctual'
-          ? 'Đi về đúng giờ'
-          : res.attendanceStatus === 'late'
-          ? 'Đi trễ'
-          : res.attendanceStatus === 'early_leave'
-          ? 'Về sớm'
-          : res.attendanceStatus === 'sick_no'
-          ? 'Sick-no'
-          : 'No-show';
+        const res = calcThreeCriteriaShiftResult(row.hospScore, row.attendanceType, row.isSupport);
+        const attTextMap = {
+          punctual: 'Đi về đúng giờ (+40đ)',
+          late: 'Đi trễ (0đ)',
+          early_leave: 'Về sớm (0đ)',
+          sick_no: 'Sick-no (Loại EOTS)',
+          no_show: 'No-show (Loại EOTS)'
+        };
 
         appState.evaluations.push({
-          id: 'ev3_' + now + '_' + count,
-          targetUserId: target.id,
+          id: 'ev_3c_' + Date.now() + '_' + count,
+          targetUserId: uid,
           evaluatorId: currentUser.id,
           date,
           shiftLabel,
-          hospitalityScore: res.hospitalityScore,
-          attendanceStatus: res.attendanceStatus,
-          attendanceScore: res.attendanceScore,
-          supportBonus: res.supportBonus,
-          supportScore: res.supportScore,
+          hospScore: res.hospScore,
+          attendanceType: row.attendanceType,
+          isSupport: Boolean(row.isSupport),
           total: res.total,
-          eotsDisqualified: res.eotsDisqualified,
-          note: `${shiftLabel} • Hospitality ${res.hospitalityScore}/10đ • ${attText}${res.supportBonus ? ' • Ở lại support' : ''}`,
-          eggsAwarded: 0,
-          cornAwarded: res.cornAwarded,
-          collected: true,
+          disqualifiedEots: res.disqualifiedEots,
+          note: `${shiftLabel} • Hospitality ${res.hospScore}/10đ • ${attTextMap[row.attendanceType] || 'Đúng giờ'}${row.isSupport ? ' • Support (+20đ)' : ''}`,
+          eggsAwarded: res.eggsAwarded,
+          collected: false,
           acknowledged: false,
-          createdAt: now
+          createdAt: Date.now()
         });
 
-        if (res.cornAwarded > 0) {
-          const cornReasons = [];
-          if (res.attendanceStatus === 'punctual') cornReasons.push('Đi về đúng giờ (+1🌽)');
-          if (res.supportBonus) cornReasons.push('Ở lại support (+2🌽)');
-          recordCornTransaction(target.id, res.cornAwarded, 'shift_eval_corn', `${cornReasons.join(' & ')} (${shiftLabel} • ${formatDateVN(date)})`, currentUser.name);
+        if (res.cornDelta > 0) {
+          const reasons = [];
+          if (row.attendanceType === 'punctual') reasons.push('Đi về đúng giờ (+1🌽)');
+          if (row.isSupport) reasons.push('Ở lại support (+2🌽)');
+          recordCornTransaction(uid, res.cornDelta, 'auto_kpi', `${shiftLabel} (${formatDateVN(date)}): ${reasons.join(' & ')}`, currentUser.name);
         }
-        st.checked = false;
       });
 
       if (count === 0) {
-        showToast('Vui lòng tick chọn ít nhất 1 nhân sự trong ca để lưu điểm!', 'error');
+        showToast('Vui lòng tick chọn ít nhất 1 nhân sự để chấm ca!', 'error');
         return;
       }
 
       saveState(true);
       playFarmSound('collect');
-      showToast(`✅ Đã lưu điểm 3 tiêu chí cho ${count} nhân sự (${shiftLabel}) & tự động lọc Top EOTS!`, 'success');
+      showToast(`✅ Đã lưu điểm ${shiftLabel} cho ${count} nhân sự & xếp hạng EOTS!`, 'success');
       renderApp();
     }
 
     function awardAutoTopEots(userId, totalScore) {
       const currentUser = getCurrentUser();
       if (!canScoreShiftAndEots(currentUser)) return;
-      const target = (appState.users || []).find(u => u.id === userId && u.active);
+      const target = appState.users.find(u => u.id === userId);
       if (!target) return;
 
-      const evalDate = uiState.shiftEvalDate || getTodayISO();
-      const shiftLabel = document.getElementById('autoEotsShiftSelect')?.value || uiState.shiftEvalShift || SHIFT_OPTIONS[0];
       const giftId = document.getElementById('autoEotsGiftSelect')?.value;
-      const catalog = appState.eotsCatalog || [];
-      const gift = catalog.find(g => g.id === giftId) || catalog[0] || { name: 'Voucher EOTS (<30k)', valueVnd: 28000 };
+      const gift = (appState.eotsCatalog || []).find(g => g.id === giftId) || (appState.eotsCatalog || [])[0] || { name: 'Voucher EOTS (<30k)', valueVnd: 25000 };
+      const date = uiState.shiftEvalDate || getTodayISO();
+      const shiftLabel = uiState.shiftEvalShift || SHIFT_OPTIONS[0];
       const rewardName = `Voucher EOTS: ${gift.name}`;
-      const now = Date.now();
 
       appState.eotsLogs.push({
-        id: 'eots_' + now,
+        id: 'eots_' + Date.now(),
         userId: target.id,
         userName: target.name,
         userCode: target.code,
-        date: evalDate,
+        date,
         shiftLabel,
-        score: Number(totalScore || 30),
-        maxScore: 30,
+        score: totalScore,
+        maxScore: 100,
         bonusPoints: EOTS_BONUS_POINTS,
         rewardName,
         valueVnd: gift.valueVnd,
-        confirmedBy: `${currentUser.englishName || currentUser.name} (${(ROLE_META[currentUser.role] || ROLE_META.staff).short})`,
-        createdAt: now
+        confirmedBy: `${currentUser.englishName || currentUser.name} (${(ROLE_META[currentUser.role] || ROLE_META.staff).short})`
       });
 
       grantVoucherToUser(target.id, {
         title: rewardName,
         valueVnd: gift.valueVnd,
         sourceType: 'eots',
-        sourceLabel: `EOTS ${shiftLabel} (${totalScore}/30đ • +${EOTS_BONUS_POINTS}đ)`,
-        date: evalDate,
+        sourceLabel: `EOTS ${shiftLabel} (${totalScore}/100đ • +${EOTS_BONUS_POINTS}đ)`,
+        date,
         shiftLabel,
         hsdDays: VOUCHER_HSD_7_DAYS,
         confirmedBy: currentUser.name
@@ -3880,129 +3911,16 @@
       saveState(true);
       playFarmSound('golden');
       launchConfetti();
-      showToast(`🌟 Đã trao EOTS (${shiftLabel} • +${EOTS_BONUS_POINTS}đ & Voucher HSD 7 ngày) cho ${target.englishName || target.name}!`, 'golden');
+      showToast(`🌟 Đã trao EOTS (+${EOTS_BONUS_POINTS}đ & Voucher ⏳ HSD 7 ngày) cho ${target.englishName || target.name}!`, 'golden');
       renderApp();
     }
 
-    // ==================== KHUNG CHỈNH SỬA ĐIỀU KIỆN SÀN & CÂN BẰNG FT / PT (PHƯƠNG ÁN 1) ====================
-    function buildFairnessConfigEditorHTML(scope = 'all') {
-      const fc = (appState && appState.fairnessConfig) || {};
-      return `
-        <div class="p-4 sm:p-5 rounded-3xl bg-sky-50/95 border-2 border-sky-400 shadow-inner space-y-3.5">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h5 class="font-display font-extrabold text-base text-sky-950">⚖️ Chỉnh Sửa Điều Kiện Sàn &amp; Cân Bằng Điểm Full-Time / Part-Time (Phương Án 1)</h5>
-              <p class="text-[11px] font-semibold text-stone-600">Tùy chỉnh ngưỡng ca tối thiểu, tỷ lệ đúng giờ, hệ số cân bằng điểm PT &amp; điều kiện xét EOTM / EOTQ</p>
-            </div>
-            <button type="button" onclick="uiState.editingFairnessRules=false; renderApp();"
-              class="px-2.5 py-1 rounded-xl bg-white border border-stone-300 text-stone-700 font-black text-xs hover:bg-stone-100">
-              ✕ Đóng
-            </button>
-          </div>
-
-          <form onsubmit="saveFairnessConfig(event)" class="space-y-3">
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <!-- Khối điều kiện sàn EOTM -->
-              <div class="p-3.5 rounded-2xl bg-white border border-purple-200 space-y-2.5">
-                <div class="text-xs font-black text-purple-950">🏅 Điều Kiện Sàn Xét EOTM (Theo Tháng — Tỷ Lệ EOTS / Số Ca)</div>
-                <div class="grid grid-cols-2 gap-2">
-                  <div>
-                    <label class="block text-[10px] font-extrabold text-stone-600 mb-1">Số ca tối thiểu Part-Time / tháng</label>
-                    <input type="number" id="fcEotmMinPT" min="1" max="60" value="${Number(fc.eotmMinShiftsPT ?? 10)}"
-                      class="w-full bg-purple-50 border border-purple-300 rounded-xl px-2.5 py-1.5 text-xs font-black text-purple-950" />
-                  </div>
-                  <div>
-                    <label class="block text-[10px] font-extrabold text-stone-600 mb-1">Số ca tối thiểu Full-Time / tháng</label>
-                    <input type="number" id="fcEotmMinFT" min="1" max="60" value="${Number(fc.eotmMinShiftsFT ?? 20)}"
-                      class="w-full bg-purple-50 border border-purple-300 rounded-xl px-2.5 py-1.5 text-xs font-black text-purple-950" />
-                  </div>
-                </div>
-                <div>
-                  <label class="block text-[10px] font-extrabold text-stone-600 mb-1">Điều kiện bổ sung EOTM (tùy chỉnh)</label>
-                  <input type="text" id="fcEotmExtra" value="${escapeHTML(fc.eotmExtraRule || '')}" placeholder="VD: Không dính Sick-no / No-show..."
-                    class="w-full bg-stone-50 border border-stone-300 rounded-xl px-2.5 py-1.5 text-xs font-bold" />
-                </div>
-              </div>
-
-              <!-- Khối điều kiện sàn EOTQ & Cân bằng Cấp Gà -->
-              <div class="p-3.5 rounded-2xl bg-white border border-rose-200 space-y-2.5">
-                <div class="text-xs font-black text-rose-950">👑 Điều Kiện Sàn EOTQ (Quý) &amp; Hệ Số Cân Bằng Cấp Gà PT</div>
-                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  <div>
-                    <label class="block text-[10px] font-extrabold text-stone-600 mb-1">Ca chuẩn Quý</label>
-                    <input type="number" id="fcEotqStdShifts" min="10" max="120" value="${Number(fc.eotqStandardShifts ?? 60)}"
-                      class="w-full bg-rose-50 border border-rose-300 rounded-xl px-2 py-1.5 text-xs font-black text-rose-950" />
-                  </div>
-                  <div>
-                    <label class="block text-[10px] font-extrabold text-stone-600 mb-1">Min Ca PT/Quý</label>
-                    <input type="number" id="fcEotqMinPT" min="1" max="120" value="${Number(fc.eotqMinShiftsPT ?? 35)}"
-                      class="w-full bg-rose-50 border border-rose-300 rounded-xl px-2 py-1.5 text-xs font-black text-rose-950" />
-                  </div>
-                  <div>
-                    <label class="block text-[10px] font-extrabold text-stone-600 mb-1">Min Ca FT/Quý</label>
-                    <input type="number" id="fcEotqMinFT" min="1" max="120" value="${Number(fc.eotqMinShiftsFT ?? 65)}"
-                      class="w-full bg-rose-50 border border-rose-300 rounded-xl px-2 py-1.5 text-xs font-black text-rose-950" />
-                  </div>
-                  <div>
-                    <label class="block text-[10px] font-extrabold text-stone-600 mb-1">Đúng giờ (%)</label>
-                    <input type="number" id="fcEotqPunctual" min="50" max="100" value="${Number(fc.eotqMinPunctualRate ?? 100)}"
-                      class="w-full bg-emerald-50 border border-emerald-300 rounded-xl px-2 py-1.5 text-xs font-black text-emerald-950" />
-                  </div>
-                </div>
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <div>
-                    <label class="block text-[10px] font-extrabold text-stone-600 mb-1">Hệ số điểm Gà PT</label>
-                    <input type="number" id="fcPtMultiplier" min="1" max="3" step="0.05" value="${Number(fc.ptShiftMultiplier ?? 1.45)}"
-                      class="w-full bg-amber-50 border border-amber-300 rounded-xl px-2.5 py-1.5 text-xs font-black text-amber-950" />
-                  </div>
-                  <div class="sm:col-span-2">
-                    <label class="block text-[10px] font-extrabold text-stone-600 mb-1">Điều kiện bổ sung EOTQ (tùy chỉnh)</label>
-                    <input type="text" id="fcEotqExtra" value="${escapeHTML(fc.eotqExtraRule || '')}" placeholder="VD: Tuân thủ đầy đủ SOP..."
-                      class="w-full bg-stone-50 border border-stone-300 rounded-xl px-2.5 py-1.5 text-xs font-bold" />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div class="flex justify-end">
-              <button type="submit" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-black text-xs shadow">
-                💾 Lưu Điều Kiện Sàn &amp; Đồng Bộ Cloud
-              </button>
-            </div>
-          </form>
-        </div>
-      `;
-    }
-
-    function saveFairnessConfig(e) {
-      e.preventDefault();
-      if (!hasFullControl(getCurrentUser())) return;
-      appState.fairnessConfig = {
-        eotmMinShiftsPT: Math.max(1, Number(document.getElementById('fcEotmMinPT')?.value) || 10),
-        eotmMinShiftsFT: Math.max(1, Number(document.getElementById('fcEotmMinFT')?.value) || 20),
-        eotmExtraRule: (document.getElementById('fcEotmExtra')?.value || '').trim(),
-        eotqStandardShifts: Math.max(10, Number(document.getElementById('fcEotqStdShifts')?.value) || 60),
-        eotqMinShiftsPT: Math.max(1, Number(document.getElementById('fcEotqMinPT')?.value) || 35),
-        eotqMinShiftsFT: Math.max(1, Number(document.getElementById('fcEotqMinFT')?.value) || 65),
-        eotqMinPunctualRate: Math.max(50, Math.min(100, Number(document.getElementById('fcEotqPunctual')?.value) || 100)),
-        customPunctualEdited: true,
-        ptShiftMultiplier: Math.max(1, Math.min(3, Number(document.getElementById('fcPtMultiplier')?.value) || 1.45)),
-        eotqExtraRule: (document.getElementById('fcEotqExtra')?.value || '').trim()
-      };
-      uiState.editingFairnessRules = false;
-      saveState(true);
-      playFarmSound('collect');
-      showToast('✅ Đã lưu điều kiện sàn & hệ số cân bằng FT/PT lên Google Sheets!', 'success');
-      renderApp();
-    }
-
-    // EOTM: Phương án 1 — Xếp hạng theo Tỷ lệ đạt EOTS / Tổng số ca làm (%) + Điều kiện sàn chỉnh sửa được + Top 4 vote
     function buildEotmSubTabHTML(user) {
       const month = uiState.eotmMonth || getMonthFromDate(getTodayISO());
-      const fc = (appState && appState.fairnessConfig) || {};
-      const minPT = Number(fc.eotmMinShiftsPT ?? 10);
-      const minFT = Number(fc.eotmMinShiftsFT ?? 20);
-      const extraRule = fc.eotmExtraRule || '';
+      const fc = Object.assign({}, DEFAULT_FAIRNESS_CONFIG, appState.fairnessConfig || {});
+      const minPT = Number(fc.eotmMinShiftsPT || 10);
+      const minFT = Number(fc.eotmMinShiftsFT || 20);
+      const extraRule = (fc.extraRuleNote || '').trim();
 
       const crewCandidates = (appState.users || []).filter(u => u.active && isCrewGroup(u.role));
       const votesThisMonth = (appState.eotmVotes || []).filter(v => v.month === month);
@@ -4012,25 +3930,32 @@
       ];
       const activeEotmVoucher = eotmCatalog.find(x => x.id === uiState.selectedEotmVoucherId) || eotmCatalog[0];
 
-      const top4EotmCandidates = crewCandidates.map(u => {
+      const scoredPool = crewCandidates.map(u => {
         const st = getUserStats(u.id, 'month', month);
-        const votes = votesThisMonth.filter(v => v.candidateId === u.id);
-        const requiredShifts = u.workType === 'part_time' ? minPT : minFT;
+        const isPT = u.workType === 'part_time';
+        const requiredShifts = isPT ? minPT : minFT;
         const meetsFloor = st.totalShifts >= requiredShifts;
+        const votes = votesThisMonth.filter(v => v.candidateId === u.id);
         return {
           u,
           st,
+          requiredShifts,
+          meetsFloor,
           eotsCount: st.eotsCount,
           totalShifts: st.totalShifts,
           eotsRate: st.eotsRatePct,
           votes,
-          requiredShifts,
-          meetsFloor
+          monthPts: st.totalPts
         };
-      }).sort((a, b) => {
-        if (a.meetsFloor !== b.meetsFloor) return a.meetsFloor ? -1 : 1;
-        return b.eotsRate - a.eotsRate || b.eotsCount - a.eotsCount || b.votes.length - a.votes.length;
-      }).slice(0, 4);
+      }).sort((a, b) =>
+        Number(b.meetsFloor) - Number(a.meetsFloor) ||
+        b.eotsRate - a.eotsRate ||
+        b.eotsCount - a.eotsCount ||
+        b.votes.length - a.votes.length ||
+        b.monthPts - a.monthPts
+      );
+
+      const top4EotmCandidates = scoredPool.slice(0, 4);
 
       return `
         <div class="space-y-4">
@@ -4038,7 +3963,7 @@
             <div>
               <h4 class="font-display font-extrabold text-lg text-purple-950">🏅 Bình Chọn &amp; Vinh Danh EOTM — Phương Án 1 (Tỷ Lệ EOTS / Số Ca)</h4>
               <p class="text-xs font-semibold text-stone-500">
-                Xếp hạng công bằng PT &amp; FT theo <strong>Tỷ lệ đạt EOTS / Tổng số ca làm (%)</strong> • Điều kiện sàn: <strong>PT ≥ ${minPT} ca/tháng</strong>, <strong>FT ≥ ${minFT} ca/tháng</strong>
+                Xếp hạng công bằng PT &amp; FT theo <strong>Tỷ lệ đạt EOTS / Tổng số ca làm (%)</strong> • Điều kiện sàn: <strong>PT ≥ ${minPT} ca/tháng</strong>, <strong>FT ≥ ${minFT} ca/tháng</strong> • <strong>Mỗi Quản lý chỉ được vote 1 người 1 lần</strong>
                 ${extraRule ? `• 📌 <em>${escapeHTML(extraRule)}</em>` : ''}
               </p>
             </div>
@@ -4047,7 +3972,7 @@
               <input type="month" value="${month}" onchange="uiState.eotmMonth=this.value; renderApp();" class="bg-purple-50 border border-purple-300 rounded-xl px-3 py-1.5 text-xs font-black" />
               ${hasFullControl(user) ? `
                 <button type="button" onclick="uiState.editingFairnessRules=!uiState.editingFairnessRules; renderApp();"
-                  class="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-black text-xs shadow-xs">
+                  class="px-3 py-1.5 rounded-xl bg-indigo-100 hover:bg-indigo-200 text-indigo-950 border border-indigo-300 font-black text-xs">
                   ⚖️ Sửa Điều Kiện Sàn
                 </button>
                 <button type="button" onclick="toggleRewardCatalogEditor('eotm')"
@@ -4062,7 +3987,7 @@
 
           <div class="bg-purple-50/90 rounded-2xl p-3.5 border border-purple-200 flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2 flex-wrap text-xs">
-              <span class="px-2.5 py-1 rounded-xl bg-purple-700 text-white font-black">🎟️ Voucher EOTM Trao Giải (HSD 30 Ngày):</span>
+              <span class="px-2.5 py-1 rounded-xl bg-purple-700 text-white font-black">🎟️ Voucher EOTM Trao Giải (⏳ HSD 30 Ngày):</span>
               ${eotmCatalog.length > 1 ? `
                 <select onchange="uiState.selectedEotmVoucherId=this.value; renderApp();" class="bg-white border border-purple-300 rounded-xl px-3 py-1.5 text-xs font-black text-purple-950">
                   ${eotmCatalog.map(v => `<option value="${v.id}" ${v.id === activeEotmVoucher.id ? 'selected' : ''}>${v.icon} ${escapeHTML(v.name)} (Dưới ${formatVND(v.valueVnd)})</option>`).join('')}
@@ -4071,11 +3996,9 @@
                 <span class="font-black text-purple-950">${activeEotmVoucher.icon} ${escapeHTML(activeEotmVoucher.name)} <span class="text-rose-700">(Đổi món dưới ${formatVND(activeEotmVoucher.valueVnd)})</span></span>
               `}
             </div>
-            ${hasFullControl(user) ? `
-              <button type="button" onclick="toggleRewardCatalogEditor('eotm')" class="text-xs font-black text-purple-800 hover:underline">
-                ⚙️ Thêm / Chỉnh sửa Voucher EOTM
-              </button>
-            ` : ''}
+            <span class="px-2.5 py-1 rounded-full text-[11px] font-black bg-white border border-purple-200 text-purple-900">
+              🎯 Tự động lọc Top 4 ứng viên cao nhất tháng
+            </span>
           </div>
 
           ${hasFullControl(user) && uiState.editingEotmRewards ? buildRewardCatalogEditorHTML(
@@ -4087,7 +4010,7 @@
 
           ${winnersThisMonth.length > 0 ? `
             <div class="p-4 rounded-3xl bg-gradient-to-r from-purple-700 to-indigo-700 text-white shadow-md">
-              <div class="text-xs font-black uppercase tracking-wider text-amber-300">🏆 Đã Chốt Vinh Danh EOTM Tháng ${month} (Danh hiệu Gà hiệu lực 30 ngày):</div>
+              <div class="text-xs font-black uppercase tracking-wider text-amber-300">🏆 Đã Chốt Vinh Danh EOTM Tháng ${month} (Danh hiệu Gà 30 ngày &amp; Voucher HSD 30 ngày):</div>
               <div class="mt-2 flex flex-wrap gap-2">
                 ${winnersThisMonth.map(w => `
                   <span class="px-3 py-1.5 rounded-2xl bg-white/15 border border-amber-300 text-xs font-black">
@@ -4100,7 +4023,8 @@
 
           <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
             ${top4EotmCandidates.map((row, idx) => {
-              const myVote = row.votes.find(v => v.voterId === user.id);
+              const myVoteRecord = votesThisMonth.find(v => v.voterId === user.id);
+              const votedThisCandidate = myVoteRecord && myVoteRecord.candidateId === row.u.id;
               const rm = ROLE_META[row.u.role] || ROLE_META.staff;
               const isPT = row.u.workType === 'part_time';
               return `
@@ -4142,12 +4066,22 @@
                   </div>
 
                   <div class="space-y-1.5 pt-2 border-t border-stone-100">
-                    ${isManagerOrAbove(user) ? `
+                    ${isManagerOrAbove(user) ? (!myVoteRecord ? `
                       <button type="button" onclick="castEotmVote('${row.u.id}')"
-                        class="w-full py-2 rounded-xl text-xs font-black ${myVote ? 'bg-purple-100 text-purple-900 border border-purple-300' : 'bg-purple-600 hover:bg-purple-700 text-white'}">
-                        ${myVote ? '✅ Đã bầu (Bấm rút phiếu)' : '🗳️ Bỏ Phiếu EOTM'}
+                        class="w-full py-2 rounded-xl text-xs font-black bg-purple-600 hover:bg-purple-700 text-white">
+                        🗳️ Bỏ Phiếu EOTM (1 phiếu duy nhất)
                       </button>
-                    ` : ''}
+                    ` : votedThisCandidate ? `
+                      <button type="button" disabled
+                        class="w-full py-2 rounded-xl text-xs font-black bg-emerald-100 text-emerald-900 border border-emerald-300 cursor-not-allowed">
+                        ✅ Bạn đã vote người này (1/1 phiếu)
+                      </button>
+                    ` : `
+                      <button type="button" disabled
+                        class="w-full py-2 rounded-xl text-xs font-black bg-stone-100 text-stone-400 border border-stone-200 cursor-not-allowed">
+                        🔒 Bạn đã dùng quyền vote tháng này
+                      </button>
+                    `) : ''}
                     ${hasFullControl(user) ? `
                       <button type="button" onclick="finalizeEotmWinner('${row.u.id}')"
                         class="w-full py-2 rounded-xl bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-600 hover:to-rose-600 text-white font-black text-xs shadow-xs">
@@ -4168,29 +4102,43 @@
       if (!isManagerOrAbove(user)) return;
       const month = uiState.eotmMonth || getMonthFromDate(getTodayISO());
       if (!Array.isArray(appState.eotmVotes)) appState.eotmVotes = [];
-      const existingIdx = appState.eotmVotes.findIndex(v => v.month === month && v.voterId === user.id && v.candidateId === candidateId);
 
-      if (existingIdx >= 0) {
-        appState.eotmVotes.splice(existingIdx, 1);
-        saveState(true);
-        showToast('Đã rút phiếu bầu EOTM cho ứng viên này.', 'info');
+      const alreadyVoted = appState.eotmVotes.find(v => v.month === month && v.voterId === user.id);
+      if (alreadyVoted) {
+        showToast('⚠️ Mỗi Quản lý chỉ được vote 1 người 1 lần duy nhất trong tháng này!', 'error');
         renderApp();
         return;
       }
 
-      const note = window.prompt('Nhập lý do đề cử EOTM tháng này:', 'Phong độ Hospitality & hỗ trợ ca xuất sắc') || 'Đề cử xuất sắc';
-      appState.eotmVotes.push({
-        id: 'evote_m_' + Date.now(),
-        month,
-        candidateId,
-        voterId: user.id,
-        voterName: `${user.englishName || user.name} (${(ROLE_META[user.role] || ROLE_META.staff).short})`,
-        note: note.trim()
-      });
-      saveState(true);
-      playFarmSound('collect');
-      showToast('🗳️ Đã ghi nhận phiếu bầu EOTM của bạn!', 'success');
-      renderApp();
+      const target = (appState.users || []).find(u => u.id === candidateId);
+      if (!target) return;
+
+      const note = window.prompt(`Nhập lý do đề cử EOTM tháng ${month} cho ${target.name} (Lưu ý: Mỗi Quản lý chỉ được vote 1 người 1 lần duy nhất):`, 'Phong độ Hospitality & hỗ trợ ca xuất sắc');
+      if (note === null) return;
+
+      openConfirmModal(
+        '🗳️ Xác Nhận Bỏ Phiếu EOTM (1 Phiếu Duy Nhất)',
+        `Bạn xác nhận dùng phiếu bầu duy nhất tháng ${month} cho "${target.name} (${target.code})"? Sau khi xác nhận sẽ không thể đổi hoặc vote thêm người khác.`,
+        () => {
+          if (appState.eotmVotes.some(v => v.month === month && v.voterId === user.id)) {
+            showToast('⚠️ Bạn đã sử dụng phiếu bầu tháng này rồi!', 'error');
+            renderApp();
+            return;
+          }
+          appState.eotmVotes.push({
+            id: 'evote_m_' + Date.now(),
+            month,
+            candidateId,
+            voterId: user.id,
+            voterName: `${user.englishName || user.name} (${(ROLE_META[user.role] || ROLE_META.staff).short})`,
+            note: (note || '').trim() || 'Đề cử xuất sắc'
+          });
+          saveState(true);
+          playFarmSound('collect');
+          showToast(`🗳️ Đã ghi nhận phiếu bầu EOTM duy nhất của bạn cho ${target.name}!`, 'success');
+          renderApp();
+        }
+      );
     }
 
     function finalizeEotmWinner(candidateId) {
@@ -4233,7 +4181,7 @@
         title: vTitle,
         valueVnd: vVal,
         sourceType: 'eotm',
-        sourceLabel: `EOTM Tháng ${month} (+${EOTM_BONUS_POINTS}đ & Danh hiệu Gà 30 ngày)`,
+        sourceLabel: `EOTM Tháng ${month} (+${EOTM_BONUS_POINTS}đ BXH & Danh hiệu Gà 30 ngày)`,
         date: getTodayISO(),
         hsdDays: VOUCHER_HSD_30_DAYS,
         confirmedBy: user.name
@@ -4242,51 +4190,44 @@
       saveState(true);
       playFarmSound('golden');
       launchConfetti();
-      showToast(`🏅 Đã chốt trao EOTM ${month} (${vTitle}) & bật Danh hiệu Gà 30 ngày cho ${target.englishName || target.name}!`, 'golden');
+      showToast(`🏅 Đã chốt trao EOTM Tháng ${month} (${vTitle} • HSD 30 ngày) cho ${target.englishName || target.name}!`, 'golden');
       renderApp();
     }
 
-    // Bảng Vinh Danh EOTQ Các Mùa & Các Quý (Hiển thị ở Tab EOTQ)
     function buildEotqSeasonsShowcaseHTML(compact = false) {
-      const logs = (appState && appState.eotqLogs ? appState.eotqLogs : []).slice().reverse();
+      const logs = (appState.eotqLogs || []).slice().reverse();
       return `
-        <div class="bg-gradient-to-br from-amber-50 via-yellow-50 to-rose-50 rounded-3xl p-4 sm:p-5 border-2 border-amber-300 shadow-sm space-y-3">
+        <div class="bg-white rounded-3xl p-4 sm:p-5 border-2 border-amber-300 shadow-sm space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h4 class="font-display font-extrabold text-base sm:text-lg text-amber-950">👑 Vinh Danh EOTQ Các Mùa &amp; Các Quý</h4>
-              <p class="text-[11px] font-semibold text-stone-600">Lưu dấu Quán quân Nhân Viên Xuất Sắc Quý (EOTQ) qua từng mùa giải của Trại gà Mcd Vivo</p>
+              <p class="text-[11px] font-semibold text-stone-500">Lưu danh những nhân sự xuất sắc nhất đạt danh hiệu Employee Of The Quarter qua từng Quý</p>
             </div>
-            <span class="px-3 py-1 rounded-full text-[11px] font-black bg-amber-500 text-white">
-              Tổng ${logs.length} Quán Quân EOTQ
+            <span class="px-2.5 py-1 rounded-full text-[10px] font-black bg-amber-100 text-amber-950 border border-amber-300">
+              ${logs.length} Quán quân EOTQ
             </span>
           </div>
 
           ${logs.length === 0 ? `
-            <div class="p-3.5 rounded-2xl bg-white/80 border border-amber-200 text-xs text-stone-500 font-semibold text-center">
-              Chưa có Quán quân EOTQ nào được chốt trao giải. Khi Admin/CHT bấm <strong>👑 Chốt Trao EOTQ</strong>, danh hiệu sẽ được vinh danh tại đây!
+            <div class="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 text-xs font-semibold text-stone-500 text-center">
+              Chưa có Quán quân EOTQ nào được chốt trao giải. Khi CHT / Admin chốt trao EOTQ, tên Quán quân sẽ tự động hiển thị tại đây!
             </div>
           ` : `
-            <div class="grid grid-cols-1 ${compact ? 'md:grid-cols-2 lg:grid-cols-3' : 'md:grid-cols-2'} gap-2.5">
-              ${logs.map((w, idx) => {
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              ${(compact ? logs.slice(0, 6) : logs).map(w => {
                 const uObj = (appState.users || []).find(u => u.id === w.userId);
                 return `
-                  <div class="p-3 rounded-2xl bg-white border-2 ${idx === 0 ? 'border-amber-400 shadow-xs' : 'border-amber-200'} flex items-center gap-3">
+                  <div class="p-3 rounded-2xl bg-gradient-to-r from-amber-50 via-yellow-50 to-rose-50 border-2 border-amber-300 flex items-center gap-3">
                     <div class="w-12 h-12 shrink-0 flex items-center justify-center">
-                      ${uObj ? renderChickenSVG(uObj, 48) : '<span class="text-3xl">👑</span>'}
+                      ${uObj ? renderChickenSVG(uObj, 48, null, null, null, 'eotq') : '<span class="text-2xl">👑</span>'}
                     </div>
                     <div class="min-w-0 flex-1">
                       <div class="flex items-center gap-1.5 flex-wrap">
-                        <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-gradient-to-r from-amber-500 to-rose-600 text-white">
-                          👑 Mùa ${escapeHTML(w.quarter || 'Quý')}
-                        </span>
-                        <span class="text-[10px] font-bold text-stone-400">${w.awardedAt ? formatDateTimeVN(w.awardedAt) : ''}</span>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-600 text-white">👑 ${escapeHTML(w.quarter)}</span>
+                        <span class="text-[10px] font-extrabold text-emerald-700">+${w.bonusPoints}đ</span>
                       </div>
-                      <div class="font-display font-extrabold text-sm text-amber-950 truncate mt-0.5">
-                        ${escapeHTML(w.userName)} <span class="text-stone-400 text-xs">(${escapeHTML(w.userCode)})</span>
-                      </div>
-                      <div class="text-[11px] font-bold text-rose-700 truncate">
-                        🎁 ${escapeHTML(w.voucherTitle)} • +${w.bonusPoints || EOTQ_BONUS_POINTS}đ
-                      </div>
+                      <div class="font-display font-extrabold text-sm text-amber-950 truncate mt-0.5">${escapeHTML(w.userName)} (${escapeHTML(w.userCode)})</div>
+                      <div class="text-[10px] font-bold text-stone-600 truncate">${escapeHTML(w.voucherTitle)}</div>
                     </div>
                   </div>
                 `;
@@ -4297,15 +4238,14 @@
       `;
     }
 
-    // EOTQ: Phương án 1 — Quy đổi điểm ca về chuẩn 60 ca/quý + Điều kiện sàn chỉnh sửa được + Top 4 xét duyệt
     function buildEotqSubTabHTML(user) {
       const quarter = uiState.eotqQuarter || getQuarterFromDate(getTodayISO());
-      const fc = (appState && appState.fairnessConfig) || {};
-      const stdShifts = Number(fc.eotqStandardShifts ?? 60);
-      const minPT = Number(fc.eotqMinShiftsPT ?? 35);
-      const minFT = Number(fc.eotqMinShiftsFT ?? 65);
-      const minPunctual = Number(fc.eotqMinPunctualRate ?? 100);
-      const extraRule = fc.eotqExtraRule || '';
+      const fc = Object.assign({}, DEFAULT_FAIRNESS_CONFIG, appState.fairnessConfig || {});
+      const stdShifts = Number(fc.eotqStandardShifts || 60);
+      const minPT = Number(fc.eotqMinShiftsPT || 35);
+      const minFT = Number(fc.eotqMinShiftsFT || 65);
+      const minPunctual = Number(fc.eotqMinPunctualRate || 100);
+      const extraRule = (fc.extraRuleNote || '').trim();
 
       const crewCandidates = (appState.users || []).filter(u => u.active && isCrewGroup(u.role));
       const votesThisQ = (appState.eotqVotes || []).filter(v => v.quarter === quarter);
@@ -4315,10 +4255,11 @@
       ];
       const activeEotqVoucher = eotqCatalog.find(x => x.id === uiState.selectedEotqVoucherId) || eotqCatalog[0];
 
-      const top4EotqCandidates = crewCandidates.map(u => {
+      const scoredPool = crewCandidates.map(u => {
         const st = getUserStats(u.id, 'quarter', quarter);
         const votes = votesThisQ.filter(v => v.candidateId === u.id);
-        const requiredShifts = u.workType === 'part_time' ? minPT : minFT;
+        const isPT = u.workType === 'part_time';
+        const requiredShifts = isPT ? minPT : minFT;
         const meetsShiftFloor = st.totalShifts >= requiredShifts;
         const meetsPunctualFloor = st.totalShifts > 0 && st.punctualRate >= minPunctual;
         const meetsFloor = meetsShiftFloor && meetsPunctualFloor;
@@ -4331,37 +4272,22 @@
           meetsPunctualFloor,
           meetsFloor
         };
-      }).sort((a, b) => {
-        if (a.meetsFloor !== b.meetsFloor) return a.meetsFloor ? -1 : 1;
-        return b.st.normalizedQuarterPts - a.st.normalizedQuarterPts || b.st.totalPts - a.st.totalPts || b.votes.length - a.votes.length;
-      }).slice(0, 4);
+      }).sort((a, b) =>
+        Number(b.meetsFloor) - Number(a.meetsFloor) ||
+        b.st.normalizedQuarterPts - a.st.normalizedQuarterPts ||
+        b.votes.length - a.votes.length ||
+        b.st.eotmCount - a.st.eotmCount
+      );
 
-      const justAwarded = uiState.justAwardedEotq;
+      const top4EotqCandidates = scoredPool.slice(0, 4);
 
       return `
         <div class="space-y-4">
-          ${justAwarded ? `
-            <div class="p-4 sm:p-5 rounded-3xl bg-gradient-to-r from-amber-500 via-rose-600 to-purple-800 text-white border-2 border-yellow-300 shadow-xl flex flex-wrap items-center justify-between gap-3">
-              <div class="space-y-1">
-                <div class="text-xs font-black uppercase tracking-wider text-yellow-200">🎉 CHÚC MỪNG TÂN QUÁN QUÂN EOTQ ${escapeHTML(justAwarded.quarter)}!</div>
-                <div class="font-display font-extrabold text-xl text-white">
-                  👑 ${escapeHTML(justAwarded.userName)} (${escapeHTML(justAwarded.userCode)})
-                </div>
-                <div class="text-xs font-bold text-amber-100">
-                  🎁 ${escapeHTML(justAwarded.voucherTitle)} • 🔄 Toàn bộ trại Gà đã được reset về Cấp 1 cho mùa giải mới!
-                </div>
-              </div>
-              <button type="button" onclick="uiState.justAwardedEotq=null; renderApp();" class="px-3 py-1.5 rounded-xl bg-white/20 hover:bg-white/30 text-xs font-black">
-                ✕ Đóng thông báo
-              </button>
-            </div>
-          ` : ''}
-
           <div class="bg-white rounded-3xl p-4 border-2 border-rose-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
             <div>
               <h4 class="font-display font-extrabold text-lg text-rose-950">👑 Bình Chọn &amp; Vinh Danh EOTQ — Phương Án 1 (Quy Đổi Chuẩn ${stdShifts} Ca/Quý)</h4>
               <p class="text-xs font-semibold text-stone-500">
-                Công thức công bằng: <strong>(Điểm TB ca × ${stdShifts} ca) + Thưởng EOTS/EOTM</strong> (bỏ qua điểm Mini Game) • Điều kiện sàn: <strong>PT ≥ ${minPT} ca</strong>, <strong>FT ≥ ${minFT} ca</strong>, Đúng giờ <strong>${minPunctual >= 100 ? '100%' : `≥ ${minPunctual}%`}</strong> • Khi trao EOTQ sẽ <strong>reset toàn bộ Gà trong trại về Cấp 1</strong>
+                Công thức công bằng: <strong>(Điểm TB ca × ${stdShifts} ca) + Thưởng EOTS/EOTM</strong> (bỏ qua điểm Mini Game) • Điều kiện sàn: <strong>PT ≥ ${minPT} ca</strong>, <strong>FT ≥ ${minFT} ca</strong>, Đúng giờ <strong>${minPunctual >= 100 ? '100%' : `≥ ${minPunctual}%`}</strong> • <strong>Mỗi Quản lý chỉ được vote 1 người 1 lần</strong> • Khi trao EOTQ sẽ <strong>reset toàn bộ Gà trong trại về Cấp 1</strong>
                 ${extraRule ? `• 📌 <em>${escapeHTML(extraRule)}</em>` : ''}
               </p>
             </div>
@@ -4372,7 +4298,7 @@
               </select>
               ${hasFullControl(user) ? `
                 <button type="button" onclick="uiState.editingFairnessRules=!uiState.editingFairnessRules; renderApp();"
-                  class="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-black text-xs shadow-xs">
+                  class="px-3 py-1.5 rounded-xl bg-indigo-100 hover:bg-indigo-200 text-indigo-950 border border-indigo-300 font-black text-xs">
                   ⚖️ Sửa Điều Kiện Sàn
                 </button>
                 <button type="button" onclick="toggleRewardCatalogEditor('eotq')"
@@ -4387,7 +4313,7 @@
 
           <div class="bg-rose-50/90 rounded-2xl p-3.5 border border-rose-200 flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2 flex-wrap text-xs">
-              <span class="px-2.5 py-1 rounded-xl bg-rose-600 text-white font-black">👑 Voucher EOTQ Trao Giải Quý (HSD 30 Ngày):</span>
+              <span class="px-2.5 py-1 rounded-xl bg-rose-600 text-white font-black">👑 Voucher EOTQ Trao Giải Quý (⏳ HSD 30 Ngày):</span>
               ${eotqCatalog.length > 1 ? `
                 <select onchange="uiState.selectedEotqVoucherId=this.value; renderApp();" class="bg-white border border-rose-300 rounded-xl px-3 py-1.5 text-xs font-black text-rose-950">
                   ${eotqCatalog.map(v => `<option value="${v.id}" ${v.id === activeEotqVoucher.id ? 'selected' : ''}>${v.icon} ${escapeHTML(v.name)} (Dưới ${formatVND(v.valueVnd)})</option>`).join('')}
@@ -4396,11 +4322,9 @@
                 <span class="font-black text-rose-950">${activeEotqVoucher.icon} ${escapeHTML(activeEotqVoucher.name)} <span class="text-amber-800">(Hạn mức dưới ${formatVND(activeEotqVoucher.valueVnd)})</span></span>
               `}
             </div>
-            ${hasFullControl(user) ? `
-              <button type="button" onclick="toggleRewardCatalogEditor('eotq')" class="text-xs font-black text-rose-800 hover:underline">
-                ⚙️ Thêm / Chỉnh sửa Voucher EOTQ
-              </button>
-            ` : ''}
+            <span class="px-2.5 py-1 rounded-full text-[11px] font-black bg-white border border-rose-200 text-rose-900">
+              🎯 Tự động lọc Top 4 ứng viên cao nhất Quý
+            </span>
           </div>
 
           ${hasFullControl(user) && uiState.editingEotqRewards ? buildRewardCatalogEditorHTML(
@@ -4412,7 +4336,7 @@
 
           ${winnersThisQ.length > 0 ? `
             <div class="p-4 rounded-3xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-600 text-white shadow-md">
-              <div class="text-xs font-black uppercase tracking-wider text-yellow-200">👑 Quán Quân EOTQ ${quarter} (Danh hiệu Hoàng Kim hiệu lực 90 ngày / 1 Quý):</div>
+              <div class="text-xs font-black uppercase tracking-wider text-yellow-200">👑 Quán Quân EOTQ ${quarter} (Danh hiệu Hoàng Kim 90 ngày &amp; Voucher HSD 30 ngày):</div>
               <div class="mt-2 flex flex-wrap gap-2">
                 ${winnersThisQ.map(w => `
                   <span class="px-3 py-1.5 rounded-2xl bg-black/20 border border-yellow-200 text-xs font-black">
@@ -4425,7 +4349,8 @@
 
           <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
             ${top4EotqCandidates.map((row, idx) => {
-              const myVote = row.votes.find(v => v.voterId === user.id);
+              const myVoteRecord = votesThisQ.find(v => v.voterId === user.id);
+              const votedThisCandidate = myVoteRecord && myVoteRecord.candidateId === row.u.id;
               const rm = ROLE_META[row.u.role] || ROLE_META.staff;
               const isPT = row.u.workType === 'part_time';
               return `
@@ -4475,12 +4400,22 @@
                   </div>
 
                   <div class="space-y-1.5 pt-2 border-t border-stone-100">
-                    ${isManagerOrAbove(user) ? `
+                    ${isManagerOrAbove(user) ? (!myVoteRecord ? `
                       <button type="button" onclick="castEotqVote('${row.u.id}')"
-                        class="w-full py-2 rounded-xl text-xs font-black ${myVote ? 'bg-rose-100 text-rose-900 border border-rose-300' : 'bg-rose-600 hover:bg-rose-700 text-white'}">
-                        ${myVote ? '✅ Đã bầu (Bấm rút phiếu)' : '🗳️ Bỏ Phiếu EOTQ'}
+                        class="w-full py-2 rounded-xl text-xs font-black bg-rose-600 hover:bg-rose-700 text-white">
+                        🗳️ Bỏ Phiếu EOTQ (1 phiếu duy nhất)
                       </button>
-                    ` : ''}
+                    ` : votedThisCandidate ? `
+                      <button type="button" disabled
+                        class="w-full py-2 rounded-xl text-xs font-black bg-emerald-100 text-emerald-900 border border-emerald-300 cursor-not-allowed">
+                        ✅ Bạn đã vote người này (1/1 phiếu)
+                      </button>
+                    ` : `
+                      <button type="button" disabled
+                        class="w-full py-2 rounded-xl text-xs font-black bg-stone-100 text-stone-400 border border-stone-200 cursor-not-allowed">
+                        🔒 Bạn đã dùng quyền vote quý này
+                      </button>
+                    `) : ''}
                     ${hasFullControl(user) ? `
                       <button type="button" onclick="finalizeEotqWinner('${row.u.id}')"
                         class="w-full py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white font-black text-xs shadow-xs">
@@ -4503,29 +4438,43 @@
       if (!isManagerOrAbove(user)) return;
       const quarter = uiState.eotqQuarter || getQuarterFromDate(getTodayISO());
       if (!Array.isArray(appState.eotqVotes)) appState.eotqVotes = [];
-      const existingIdx = appState.eotqVotes.findIndex(v => v.quarter === quarter && v.voterId === user.id && v.candidateId === candidateId);
 
-      if (existingIdx >= 0) {
-        appState.eotqVotes.splice(existingIdx, 1);
-        saveState(true);
-        showToast('Đã rút phiếu bầu EOTQ cho ứng viên này.', 'info');
+      const alreadyVoted = appState.eotqVotes.find(v => v.quarter === quarter && v.voterId === user.id);
+      if (alreadyVoted) {
+        showToast('⚠️ Mỗi Quản lý chỉ được vote 1 người 1 lần duy nhất trong Quý này!', 'error');
         renderApp();
         return;
       }
 
-      const note = window.prompt('Nhập lý do đề cử EOTQ Quý này:', 'Thành tích xuất sắc xuyên suốt Quý, dẫn dắt tinh thần team') || 'Đề cử EOTQ';
-      appState.eotqVotes.push({
-        id: 'evote_q_' + Date.now(),
-        quarter,
-        candidateId,
-        voterId: user.id,
-        voterName: `${user.englishName || user.name} (${(ROLE_META[user.role] || ROLE_META.staff).short})`,
-        note: note.trim()
-      });
-      saveState(true);
-      playFarmSound('collect');
-      showToast('🗳️ Đã ghi nhận phiếu bầu EOTQ của bạn!', 'success');
-      renderApp();
+      const target = (appState.users || []).find(u => u.id === candidateId);
+      if (!target) return;
+
+      const note = window.prompt(`Nhập lý do đề cử EOTQ Quý ${quarter} cho ${target.name} (Lưu ý: Mỗi Quản lý chỉ được vote 1 người 1 lần duy nhất):`, 'Thành tích xuất sắc xuyên suốt Quý, dẫn dắt tinh thần team');
+      if (note === null) return;
+
+      openConfirmModal(
+        '🗳️ Xác Nhận Bỏ Phiếu EOTQ (1 Phiếu Duy Nhất)',
+        `Bạn xác nhận dùng phiếu bầu duy nhất Quý ${quarter} cho "${target.name} (${target.code})"? Sau khi xác nhận sẽ không thể đổi hoặc vote thêm người khác.`,
+        () => {
+          if (appState.eotqVotes.some(v => v.quarter === quarter && v.voterId === user.id)) {
+            showToast('⚠️ Bạn đã sử dụng phiếu bầu Quý này rồi!', 'error');
+            renderApp();
+            return;
+          }
+          appState.eotqVotes.push({
+            id: 'evote_q_' + Date.now(),
+            quarter,
+            candidateId,
+            voterId: user.id,
+            voterName: `${user.englishName || user.name} (${(ROLE_META[user.role] || ROLE_META.staff).short})`,
+            note: (note || '').trim() || 'Đề cử EOTQ'
+          });
+          saveState(true);
+          playFarmSound('collect');
+          showToast(`🗳️ Đã ghi nhận phiếu bầu EOTQ duy nhất của bạn cho ${target.name}!`, 'success');
+          renderApp();
+        }
+      );
     }
 
     function finalizeEotqWinner(candidateId) {
@@ -4548,47 +4497,50 @@
       const vVal = Math.max(0, Number(chosen.valueVnd) || 150000);
       appState.eotqConfig = { voucherTitle: vTitle, valueVnd: vVal };
 
+      const allQuarterPts = appState.users.filter(u => u.active).map(u => getUserStats(u.id, 'quarter', quarter).totalPts);
+      const maxOtherPts = Math.max(0, ...allQuarterPts);
+      const targetCurrentPts = getUserStats(target.id, 'quarter', quarter).totalPts;
+      const neededToTop1 = Math.max(EOTQ_BONUS_POINTS, (maxOtherPts - targetCurrentPts) + 50);
+
       const now = Date.now();
       if (!Array.isArray(appState.eotqLogs)) appState.eotqLogs = [];
-      const newLog = {
+      appState.eotqLogs.push({
         id: 'eotq_' + now,
         quarter,
         userId: target.id,
         userName: target.name,
         userCode: target.code,
-        bonusPoints: EOTQ_BONUS_POINTS,
+        bonusPoints: neededToTop1,
         voucherTitle: vTitle,
         valueVnd: vVal,
         confirmedBy: user.name,
         awardedAt: now,
         expiresAt: now + EOTQ_TITLE_DURATION_MS
-      };
-      appState.eotqLogs.push(newLog);
-      uiState.justAwardedEotq = newLog;
-
-      // Reset cấp tiến hóa của TOÀN BỘ trại gà về Cấp 1 (🐣 Gà Tập Sự) để bước vào mùa Quý mới công bằng
-      (appState.users || []).forEach(u => {
-        u.chickenLevelResetAt = now;
       });
 
       grantVoucherToUser(target.id, {
         title: vTitle,
         valueVnd: vVal,
         sourceType: 'eotq',
-        sourceLabel: `EOTQ Quý ${quarter} (+${EOTQ_BONUS_POINTS}đ & Danh hiệu Hoàng Kim 3 tháng)`,
+        sourceLabel: `EOTQ Quý ${quarter} (+${neededToTop1}đ • Top 1 Quý & Danh hiệu Hoàng Kim 3 tháng)`,
         date: getTodayISO(),
         hsdDays: VOUCHER_HSD_30_DAYS,
         confirmedBy: user.name
       });
 
+      // Reset cấp của TOÀN BỘ Gà trong trại về Cấp 1 khi trao EOTQ
+      (appState.users || []).forEach(u => {
+        u.chickenLevelResetAt = now + 1;
+      });
+
       saveState(true);
       playFarmSound('golden');
       launchConfetti();
-      showToast(`👑 Đã trao EOTQ ${quarter} cho ${target.englishName || target.name} & reset toàn bộ trại Gà về Cấp 1!`, 'golden');
+      showToast(`👑 Đã chốt trao EOTQ ${quarter} cho ${target.englishName || target.name} & Reset toàn bộ trại Gà về Cấp 1!`, 'golden');
       renderApp();
     }
 
-    // ==================== TAB 3: CHUYÊN CẦN & GIỜ CÔNG (CỘNG 🌽 NGÔ + VOUCHER HSD 30 NGÀY, KHÔNG CỘNG TRỨNG) ====================
+    // ==================== TAB 3: CHUYÊN CẦN & GIỜ CÔNG (CHỈ ĐÚNG GIỜ MỚI THƯỞNG • CỘNG NGÔ + VOUCHER HSD 30 NGÀY) ====================
     function buildAttendanceVoucherTabHTML(user) {
       const cfg = appState.attendanceVoucherConfig || {};
       const period = uiState.attendancePeriod || getMonthFromDate(getTodayISO());
@@ -4602,8 +4554,8 @@
         <div class="space-y-4">
           <div class="bg-white rounded-3xl p-4 sm:p-5 border-2 border-emerald-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 class="font-display font-extrabold text-xl text-emerald-950">⏰ Chuyên Cần &amp; Giờ Công (Tặng 🌽 Ngô &amp; Voucher HSD 30 Ngày)</h3>
-              <p class="text-xs font-semibold text-stone-500"><strong>Chỉ nhân viên đi đúng giờ 100%</strong> mới được tặng <strong>🌽 Ngô</strong> &amp; Voucher đổi đồ ăn/uống (<strong>⏳ HSD 30 ngày</strong>, không quy đổi tiền mặt) • Không cộng Trứng ở mục này</p>
+              <h3 class="font-display font-extrabold text-xl text-emerald-950">⏰ Chuyên Cần &amp; Giờ Công Trao Voucher &amp; Ngô</h3>
+              <p class="text-xs font-semibold text-stone-500">Chỉ nhân viên đi làm đúng giờ mới nhận thưởng • Trao <strong>Voucher đổi đồ ăn/uống (⏳ HSD 30 ngày)</strong> &amp; cộng <strong>🌽 Ngô</strong> • <strong class="text-emerald-800">Chỉ Admin &amp; CHT duyệt trao</strong></p>
             </div>
             <div class="flex items-center gap-2">
               <label class="text-xs font-extrabold text-emerald-950">Kỳ đối chiếu:</label>
@@ -4613,22 +4565,24 @@
 
           <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
             ${tiers.map(key => {
-              const item = cfg[key] || { icon: '🍔', label: key, voucherTitle: 'Voucher Đổi Đồ Ăn/Uống Chuyên Cần', valueVnd: 30000 };
-              const cornReward = key === 'parttime_25h' ? 2 : 3;
+              const item = cfg[key] || { icon: '🍔', label: key, voucherTitle: 'Voucher Đổi Đồ Ăn/Uống Chuyên Cần', valueVnd: 30000, cornBonus: 3 };
               return `
                 <div class="bg-white rounded-3xl p-4 border-2 border-emerald-200 shadow-sm flex flex-col justify-between space-y-2.5">
                   <div>
                     <div class="flex items-center justify-between gap-1.5">
                       <span class="text-2xl">${item.icon || '🍔'}</span>
-                      <span class="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-emerald-100 text-emerald-900 border border-emerald-300">Đổi món dưới ${formatVND(item.valueVnd)} • ⏳ HSD 30 ngày</span>
+                      <div class="flex items-center gap-1">
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-yellow-100 text-amber-950 border border-amber-300">+${item.cornBonus || 3} 🌽</span>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-900 border border-emerald-300">⏳ HSD 30N</span>
+                      </div>
                     </div>
                     <div class="text-xs font-black text-emerald-950 mt-2">${escapeHTML(item.label)}</div>
-                    <div class="text-[11px] font-bold text-stone-700 mt-1">🎁 ${escapeHTML(item.voucherTitle)} + <strong>+${cornReward} 🌽 Ngô</strong></div>
-                    <div class="text-[10px] font-semibold text-stone-400 mt-0.5">🚫 Áp dụng đổi đồ ăn/uống tại quầy trong 30 ngày, không quy đổi tiền mặt</div>
+                    <div class="text-[11px] font-bold text-stone-700 mt-1">🎁 ${escapeHTML(item.voucherTitle)} (Dưới ${formatVND(item.valueVnd)})</div>
+                    <div class="text-[10px] font-semibold text-stone-400 mt-0.5">🚫 Đổi đồ ăn/uống tại quầy trong 30 ngày, không quy đổi tiền mặt</div>
                   </div>
                   ${canGrantAttendance ? `
                     <button type="button" onclick="editAttendanceVoucherTier('${key}')" class="w-full py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 font-black text-[11px]">
-                      ✏️ Sửa Tên Món &amp; Hạn Mức (&lt;VNĐ)
+                      ✏️ Sửa Tên Món, Hạn Mức &amp; Ngô
                     </button>
                   ` : ''}
                 </div>
@@ -4638,7 +4592,7 @@
 
           <div class="bg-white rounded-3xl p-4 sm:p-5 border-2 border-amber-200 shadow-sm space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <h4 class="font-display font-extrabold text-base text-amber-950">📋 Đối Chiếu Chuyên Cần &amp; Tặng 🌽 Ngô + Voucher (HSD 30 Ngày)</h4>
+              <h4 class="font-display font-extrabold text-base text-amber-950">📋 Đối Chiếu Chuyên Cần &amp; Phát Voucher + Ngô Vào Ví Crew</h4>
               ${!canGrantAttendance ? `<span class="px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-stone-100 text-stone-600">🔒 Chỉ Admin &amp; CHT có quyền trao</span>` : ''}
             </div>
             <div class="overflow-x-auto">
@@ -4649,44 +4603,36 @@
                     <th class="py-2 px-2">Loại hình</th>
                     <th class="py-2 px-2">Đúng giờ kỳ ${period}</th>
                     <th class="py-2 px-2">Chuỗi sạch</th>
-                    ${canGrantAttendance ? `<th class="py-2 px-2">Tặng Ngô &amp; Voucher</th>` : ''}
+                    ${canGrantAttendance ? `<th class="py-2 px-2">Phát Voucher (HSD 30N) &amp; Ngô</th>` : ''}
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-stone-100">
                   ${crewList.map(u => {
                     const st = getUserStats(u.id, 'month', period);
                     const isFT = u.workType !== 'part_time';
-                    const isEligiblePunctual = st.punctualShifts > 0 && st.punctualShifts === st.totalShifts;
+                    const isPunctualEligible = st.totalShifts > 0 && st.punctualRate === 100;
                     return `
                       <tr>
                         <td class="py-2.5 px-2 font-black text-amber-950">${escapeHTML(u.name)} <span class="text-stone-400">(${escapeHTML(u.code)})</span></td>
                         <td class="py-2.5 px-2 font-bold">${isFT ? '🏢 Full-Time' : '⏱️ Part-Time'}</td>
-                        <td class="py-2.5 px-2 font-extrabold ${isEligiblePunctual ? 'text-emerald-700' : 'text-rose-700'}">
-                          ${st.punctualShifts}/${st.totalShifts} ca (${st.punctualRate}%)
-                        </td>
+                        <td class="py-2.5 px-2 font-extrabold ${isPunctualEligible ? 'text-emerald-700' : 'text-amber-700'}">${st.punctualShifts}/${st.totalShifts} ca (${st.punctualRate}%)</td>
                         <td class="py-2.5 px-2 font-black text-orange-600">🔥 ${st.streak} ca</td>
                         ${canGrantAttendance ? `
                           <td class="py-2.5 px-2">
-                            ${!isEligiblePunctual ? `
-                              <span class="px-2.5 py-1 rounded-xl bg-stone-100 text-stone-500 font-bold text-[11px]">
-                                🚫 Chỉ tặng khi đi đúng giờ 100%
-                              </span>
-                            ` : `
-                              <div class="flex flex-wrap gap-1.5">
-                                ${isFT ? `
-                                  <button type="button" onclick="grantAttendanceVoucher('${u.id}', 'fulltime_punctual')" class="px-2.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px]">
-                                    🍔 +3🌽 &amp; Voucher FT (&lt;${Math.round((cfg.fulltime_punctual?.valueVnd || 35000)/1000)}k)
-                                  </button>
-                                ` : `
-                                  <button type="button" onclick="grantAttendanceVoucher('${u.id}', 'parttime_25h')" class="px-2.5 py-1 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-black text-[11px]">
-                                    🧋 +2🌽 &amp; PT &gt;25h (&lt;${Math.round((cfg.parttime_25h?.valueVnd || 25000)/1000)}k)
-                                  </button>
-                                  <button type="button" onclick="grantAttendanceVoucher('${u.id}', 'parttime_35h')" class="px-2.5 py-1 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-black text-[11px]">
-                                    🍗 +3🌽 &amp; PT &gt;35h (&lt;${Math.round((cfg.parttime_35h?.valueVnd || 30000)/1000)}k)
-                                  </button>
-                                `}
-                              </div>
-                            `}
+                            <div class="flex flex-wrap gap-1.5">
+                              ${isFT ? `
+                                <button type="button" onclick="grantAttendanceVoucher('${u.id}', 'fulltime_punctual')" class="px-2.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px]">
+                                  🍔 Phát FT (+${cfg.fulltime_punctual?.cornBonus || 3}🌽)
+                                </button>
+                              ` : `
+                                <button type="button" onclick="grantAttendanceVoucher('${u.id}', 'parttime_25h')" class="px-2.5 py-1 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-black text-[11px]">
+                                  🧋 PT &gt;25h (+${cfg.parttime_25h?.cornBonus || 2}🌽)
+                                </button>
+                                <button type="button" onclick="grantAttendanceVoucher('${u.id}', 'parttime_35h')" class="px-2.5 py-1 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-black text-[11px]">
+                                  🍗 PT &gt;35h (+${cfg.parttime_35h?.cornBonus || 3}🌽)
+                                </button>
+                              `}
+                            </div>
                           </td>
                         ` : ''}
                       </tr>
@@ -4698,8 +4644,8 @@
           </div>
 
           <div class="bg-white rounded-3xl p-4 sm:p-5 border-2 border-stone-200 shadow-sm space-y-2">
-            <h4 class="font-display font-extrabold text-base text-stone-800">📜 Lịch Sử Tặng 🌽 Ngô &amp; Voucher Chuyên Cần (HSD 30 Ngày)</h4>
-            ${logs.length === 0 ? `<p class="text-xs text-stone-500">Chưa có lượt trao chuyên cần nào.</p>` : `
+            <h4 class="font-display font-extrabold text-base text-stone-800">📜 Lịch Sử Trao Voucher Chuyên Cần &amp; Ngô</h4>
+            ${logs.length === 0 ? `<p class="text-xs text-stone-500">Chưa có lượt trao Voucher chuyên cần nào.</p>` : `
               <div class="space-y-1.5">
                 ${logs.map(l => `
                   <div class="p-2.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between text-xs">
@@ -4707,7 +4653,7 @@
                       <strong class="text-emerald-950">${escapeHTML(l.userName)}</strong> (${escapeHTML(l.userCode)}) nhận <strong>${escapeHTML(l.voucherTitle)}</strong> <span class="text-emerald-800 font-bold">(Dưới ${formatVND(l.valueVnd)} • ⏳ HSD 30 ngày)</span>
                       <span class="text-[10px] text-stone-500 block">Kỳ: ${escapeHTML(l.period)} • Phát bởi: ${escapeHTML(l.confirmedBy)}</span>
                     </div>
-                    <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-yellow-200 text-amber-950">+${l.cornGranted || 3} 🌽 Ngô</span>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-yellow-200 text-amber-950">+${l.cornBonus || 3} 🌽</span>
                   </div>
                 `).join('')}
               </div>
@@ -4727,37 +4673,32 @@
       const cur = cfg[tierKey];
       if (!cur) return;
 
-      const title = window.prompt(`Tên Voucher đổi đồ ăn/uống cho gói "${cur.label}" (HSD 30 ngày):`, cur.voucherTitle);
+      const title = window.prompt(`Tên Voucher đổi đồ ăn/uống cho gói "${cur.label}":`, cur.voucherTitle);
       if (title === null) return;
-      const val = window.prompt('Hạn mức tối đa đổi đồ ăn/uống dưới bao nhiêu tiền? (VNĐ - không quy đổi tiền mặt):', String(cur.valueVnd));
+      const val = window.prompt('Hạn mức tối đa đổi đồ ăn/uống dưới bao nhiêu tiền? (VNĐ - VD: 30000):', String(cur.valueVnd));
       if (val === null) return;
+      const corn = window.prompt('Số Ngô (🌽) tặng kèm khi đạt chuyên cần gói này:', String(cur.cornBonus || 3));
+      if (corn === null) return;
 
       cur.voucherTitle = title.trim() || cur.voucherTitle;
       cur.valueVnd = Math.max(1000, Number(val) || cur.valueVnd);
+      cur.cornBonus = Math.max(0, Math.floor(Number(corn) || 0));
       saveState(true);
-      showToast(`✅ Đã cập nhật gói Voucher đổi đồ ăn/uống dưới ${formatVND(cur.valueVnd)} (HSD 30 ngày)!`, 'success');
+      showToast(`✅ Đã cập nhật gói Voucher (HSD 30 ngày) & +${cur.cornBonus}🌽!`, 'success');
       renderApp();
     }
 
     function grantAttendanceVoucher(userId, tierKey) {
       const currentUser = getCurrentUser();
       if (!hasFullControl(currentUser)) {
-        showToast('Chỉ Admin hoặc Cửa Hàng Trưởng (CHT) mới có quyền trao chuyên cần & giờ công!', 'error');
+        showToast('Chỉ Admin hoặc Cửa Hàng Trưởng (CHT) mới có quyền trao Voucher chuyên cần & giờ công!', 'error');
         return;
       }
       const target = appState.users.find(u => u.id === userId);
       const tier = (appState.attendanceVoucherConfig || {})[tierKey];
       if (!target || !tier) return;
       const period = uiState.attendancePeriod || getMonthFromDate(getTodayISO());
-      const st = getUserStats(target.id, 'month', period);
-
-      if (!(st.punctualShifts > 0 && st.punctualShifts === st.totalShifts)) {
-        showToast('🚫 Chỉ nhân viên đi đúng giờ 100% mới được tặng Ngô & Voucher chuyên cần!', 'error');
-        return;
-      }
-
-      const cornToGrant = tierKey === 'parttime_25h' ? 2 : 3;
-      recordCornTransaction(target.id, cornToGrant, 'attendance_corn', `Thưởng chuyên cần & giờ công (${tier.label}) kỳ ${period} (+${cornToGrant}🌽)`, currentUser.name);
+      const cornBonus = Number(tier.cornBonus || 3);
 
       grantVoucherToUser(target.id, {
         title: tier.voucherTitle,
@@ -4769,6 +4710,10 @@
         confirmedBy: currentUser.name
       });
 
+      if (cornBonus > 0) {
+        recordCornTransaction(target.id, cornBonus, 'attendance_bonus', `Thưởng chuyên cần ${tier.label} (+${cornBonus}🌽)`, currentUser.name);
+      }
+
       if (!Array.isArray(appState.attendanceLogs)) appState.attendanceLogs = [];
       appState.attendanceLogs.push({
         id: 'att_' + Date.now(),
@@ -4777,27 +4722,27 @@
         userCode: target.code,
         period,
         tierKey,
-        cornGranted: cornToGrant,
         voucherTitle: tier.voucherTitle,
         valueVnd: tier.valueVnd,
+        cornBonus,
         confirmedBy: currentUser.name
       });
 
       saveState(true);
       playFarmSound('golden');
-      showToast(`🌽 Đã tặng +${cornToGrant} Ngô & "${tier.voucherTitle}" (⏳ HSD 30 ngày) cho ${target.englishName || target.name}!`, 'golden');
+      showToast(`🍔 Đã phát "${tier.voucherTitle}" (⏳ HSD 30 ngày) & +${cornBonus}🌽 cho ${target.englishName || target.name}!`, 'golden');
       renderApp();
     }
 
-    // ==================== TAB 4: TARGET SHIFT (CHỌN NHIỀU NHÂN VIÊN) & VÍ VOUCHER (HSD 7 NGÀY) ====================
+    // ==================== TAB 4: TARGET SHIFT (CHỌN NHIỀU NV • TỐI ĐA 2 LẦN/NGÀY • HSD 7 NGÀY) ====================
     function buildTargetShiftEditorHTML(templates) {
       const list = Array.isArray(templates) ? templates : [];
       return `
         <div class="p-4 sm:p-5 rounded-3xl bg-amber-50/95 border-2 border-amber-400 shadow-inner space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h4 class="font-display font-extrabold text-base text-amber-950">🎯 Chỉnh Sửa Phần Thưởng &amp; Voucher Target Shift (HSD 7 Ngày)</h4>
-              <p class="text-[11px] font-semibold text-stone-600">Chỉnh tên mục tiêu Target, tên Voucher phần ăn/uống &amp; hạn mức tiền tối đa (không quy đổi tiền mặt)</p>
+              <h4 class="font-display font-extrabold text-base text-amber-950">🎯 Chỉnh Sửa Phần Thưởng &amp; Voucher Target Shift (Admin &amp; CHT)</h4>
+              <p class="text-[11px] font-semibold text-stone-600">Chỉnh tên mục tiêu Target, tên Voucher phần ăn/uống (⏳ HSD 7 ngày) &amp; hạn mức tiền tối đa</p>
             </div>
             <button type="button" onclick="toggleTargetShiftEditor(false)"
               class="px-2.5 py-1 rounded-xl bg-white border border-stone-300 text-stone-700 font-black text-xs hover:bg-stone-100">
@@ -4919,11 +4864,55 @@
     }
 
     function toggleTargetShiftUser(userId, isChecked) {
+      const today = getTodayISO();
+      const currentShift = uiState.targetShiftSelectedShift || SHIFT_OPTIONS[0];
+      if (isChecked) {
+        const status = getUserDailyTargetShiftStatus(userId, today, currentShift);
+        if (!status.allowed) {
+          showToast(`🚫 ${status.reason}`, 'error');
+          renderApp();
+          return;
+        }
+      }
       const set = new Set(uiState.selectedTargetShiftUserIds || []);
       if (isChecked) set.add(userId);
       else set.delete(userId);
       uiState.selectedTargetShiftUserIds = Array.from(set);
       renderApp();
+    }
+
+    function getUserDailyTargetShiftStatus(userId, dateStr, selectedShift) {
+      const logsToday = (appState.targetShiftLogs || []).filter(l => l.userId === userId && l.date === dateStr);
+      const totalToday = logsToday.length;
+      const shiftCount = logsToday.filter(l => l.shiftLabel === selectedShift).length;
+      const isMidShift = String(selectedShift || '').includes('Ca Mid');
+      const maxForThisShift = isMidShift ? 2 : 1;
+
+      if (totalToday >= 2) {
+        return {
+          allowed: false,
+          totalToday,
+          shiftCount,
+          logsToday,
+          reason: 'Đã nhận đủ 2/2 lần Voucher Target Shift hôm nay'
+        };
+      }
+      if (shiftCount >= maxForThisShift) {
+        return {
+          allowed: false,
+          totalToday,
+          shiftCount,
+          logsToday,
+          reason: `${selectedShift} chỉ được trao tối đa ${maxForThisShift} lần/ngày (Ca Mid ở giữa mới được 2 lần)`
+        };
+      }
+      return {
+        allowed: true,
+        totalToday,
+        shiftCount,
+        logsToday,
+        reason: ''
+      };
     }
 
     function toggleAllTargetShiftUsers(selectAll) {
@@ -4932,6 +4921,8 @@
         renderApp();
         return;
       }
+      const today = getTodayISO();
+      const currentShift = uiState.targetShiftSelectedShift || SHIFT_OPTIONS[0];
       const kw = (uiState.tsUserSearch || '').trim().toLowerCase();
       const crewList = (appState.users || []).filter(u => u.active && isCrewGroup(u.role) && (
         !kw ||
@@ -4940,12 +4931,18 @@
         String(u.englishName || '').toLowerCase().includes(kw)
       ));
       const set = new Set(uiState.selectedTargetShiftUserIds || []);
-      crewList.forEach(u => set.add(u.id));
+      crewList.forEach(u => {
+        if (getUserDailyTargetShiftStatus(u.id, today, currentShift).allowed) {
+          set.add(u.id);
+        }
+      });
       uiState.selectedTargetShiftUserIds = Array.from(set);
       renderApp();
     }
 
     function buildTargetShiftTabHTML(user) {
+      const today = getTodayISO();
+      const currentShift = uiState.targetShiftSelectedShift || SHIFT_OPTIONS[0];
       const crewList = (appState.users || []).filter(u => u.active && isCrewGroup(u.role));
       const kw = (uiState.tsUserSearch || '').trim().toLowerCase();
       const filteredCrew = crewList.filter(u =>
@@ -4954,7 +4951,11 @@
         String(u.code || '').toLowerCase().includes(kw) ||
         String(u.englishName || '').toLowerCase().includes(kw)
       );
-      const selectedSet = new Set((uiState.selectedTargetShiftUserIds || []).filter(id => crewList.some(u => u.id === id)));
+      const selectedSet = new Set(
+        (uiState.selectedTargetShiftUserIds || []).filter(id =>
+          crewList.some(u => u.id === id) && getUserDailyTargetShiftStatus(id, today, currentShift).allowed
+        )
+      );
       const selectedCount = selectedSet.size;
 
       const templates = appState.targetShiftTemplates || [];
@@ -5019,10 +5020,15 @@
                       </div>
                       <div class="sm:col-span-4">
                         <label class="block text-[11px] font-extrabold text-amber-950 mb-1">Ca làm việc *</label>
-                        <select id="tsShiftInput" class="w-full bg-amber-50 border border-amber-300 rounded-xl px-3 py-2 text-xs font-black text-amber-950">
-                          ${SHIFT_OPTIONS.map(s => `<option value="${s}">${s}</option>`).join('')}
+                        <select id="tsShiftInput" onchange="uiState.targetShiftSelectedShift=this.value; renderApp();"
+                          class="w-full bg-amber-50 border border-amber-300 rounded-xl px-3 py-2 text-xs font-black text-amber-950">
+                          ${SHIFT_OPTIONS.map(s => `<option value="${s}" ${currentShift === s ? 'selected' : ''}>${s}</option>`).join('')}
                         </select>
                       </div>
+                    </div>
+
+                    <div class="px-3 py-2 rounded-xl bg-sky-50 border border-sky-200 text-[11px] font-bold text-sky-950">
+                      📌 Giới hạn nhận Target Shift: Tối đa <strong>2 lần / ngày / nhân viên</strong> (<strong>🌅 Ca Sáng</strong> tối đa 1 lần, <strong>🌙 Ca Tối</strong> tối đa 1 lần; riêng <strong>☀️ Ca Mid</strong> ở giữa nên được trao tối đa <strong>2 lần</strong>).
                     </div>
 
                     <!-- Chọn nhiều nhân viên trao thưởng -->
@@ -5046,14 +5052,25 @@
 
                       <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-44 overflow-y-auto pr-1">
                         ${filteredCrew.map(u => {
-                          const isChecked = selectedSet.has(u.id);
+                          const status = getUserDailyTargetShiftStatus(u.id, today, currentShift);
+                          const isChecked = status.allowed && selectedSet.has(u.id);
                           const rm = ROLE_META[u.role] || ROLE_META.staff;
+                          const shiftsTodayText = status.logsToday.length > 0
+                            ? status.logsToday.map(x => x.shiftLabel).join(', ')
+                            : 'Chưa nhận';
                           return `
-                            <label class="flex items-center gap-2 px-2.5 py-2 rounded-xl border cursor-pointer transition ${isChecked ? 'bg-amber-200/80 border-amber-500 text-amber-950' : 'bg-white border-stone-200 hover:bg-amber-50 text-stone-700'}">
-                              <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleTargetShiftUser('${u.id}', this.checked)" class="w-4 h-4 accent-amber-600 shrink-0" />
+                            <label class="flex items-center gap-2 px-2.5 py-2 rounded-xl border transition ${!status.allowed ? 'bg-stone-100 border-stone-200 opacity-65 cursor-not-allowed' : isChecked ? 'bg-amber-200/80 border-amber-500 text-amber-950 cursor-pointer' : 'bg-white border-stone-200 hover:bg-amber-50 text-stone-700 cursor-pointer'}">
+                              <input type="checkbox" ${isChecked ? 'checked' : ''} ${!status.allowed ? 'disabled' : ''} onchange="toggleTargetShiftUser('${u.id}', this.checked)" class="w-4 h-4 accent-amber-600 shrink-0" />
                               <div class="min-w-0 flex-1">
-                                <div class="text-xs font-black truncate">${escapeHTML(u.name)}</div>
-                                <div class="text-[10px] font-bold text-stone-500">${escapeHTML(u.code)} • ${rm.short}</div>
+                                <div class="flex items-center justify-between gap-1">
+                                  <span class="text-xs font-black truncate">${escapeHTML(u.name)}</span>
+                                  <span class="px-1.5 py-0.5 rounded-md text-[9px] font-black ${status.totalToday >= 2 ? 'bg-rose-200 text-rose-900' : status.totalToday === 1 ? 'bg-amber-200 text-amber-950' : 'bg-emerald-100 text-emerald-900'}">
+                                    ${status.totalToday}/2 hôm nay
+                                  </span>
+                                </div>
+                                <div class="text-[10px] font-bold ${!status.allowed ? 'text-rose-700' : 'text-stone-500'} truncate">
+                                  ${!status.allowed ? escapeHTML(status.reason) : `${escapeHTML(u.code)} • ${rm.short} (${escapeHTML(shiftsTodayText)})`}
+                                </div>
                               </div>
                             </label>
                           `;
@@ -5096,18 +5113,34 @@
       const currentUser = getCurrentUser();
       if (!isManagerOrAbove(currentUser)) return;
       const tplId = document.getElementById('tsTemplateSelect')?.value;
-      const shiftLabel = document.getElementById('tsShiftInput')?.value || SHIFT_OPTIONS[0];
+      const shiftLabel = document.getElementById('tsShiftInput')?.value || uiState.targetShiftSelectedShift || SHIFT_OPTIONS[0];
       const selectedIds = Array.from(new Set(uiState.selectedTargetShiftUserIds || []));
 
       const tpl = (appState.targetShiftTemplates || []).find(t => t.id === tplId);
-      const targets = (appState.users || []).filter(u => u.active && selectedIds.includes(u.id));
-      if (!tpl || targets.length === 0) {
+      const allSelectedTargets = (appState.users || []).filter(u => u.active && selectedIds.includes(u.id));
+      if (!tpl || allSelectedTargets.length === 0) {
         showToast('Vui lòng tick chọn ít nhất 1 nhân viên để trao thưởng Target Shift!', 'error');
         return;
       }
 
       const today = getTodayISO();
-      targets.forEach((target, idx) => {
+      const validTargets = [];
+      const blockedNames = [];
+
+      allSelectedTargets.forEach(target => {
+        const st = getUserDailyTargetShiftStatus(target.id, today, shiftLabel);
+        if (st.allowed) validTargets.push(target);
+        else blockedNames.push(`${target.englishName || target.name} (${st.reason})`);
+      });
+
+      if (validTargets.length === 0) {
+        showToast(`🚫 Không thể trao thêm: ${blockedNames[0] || 'Đã đạt giới hạn 2 lần/ngày'}!`, 'error');
+        uiState.selectedTargetShiftUserIds = [];
+        renderApp();
+        return;
+      }
+
+      validTargets.forEach((target, idx) => {
         grantVoucherToUser(target.id, {
           title: tpl.defaultReward,
           valueVnd: tpl.defaultValueVnd,
@@ -5134,10 +5167,13 @@
       uiState.selectedTargetShiftUserIds = [];
       saveState(true);
       playFarmSound('golden');
-      const namesPreview = targets.length <= 3
-        ? targets.map(t => t.englishName || t.name).join(', ')
-        : `${targets.length} nhân viên`;
+      const namesPreview = validTargets.length <= 3
+        ? validTargets.map(t => t.englishName || t.name).join(', ')
+        : `${validTargets.length} nhân viên`;
       showToast(`🎯 Đã phát "${tpl.defaultReward}" (${shiftLabel} • ⏳ HSD 7 ngày) cho ${namesPreview}!`, 'golden');
+      if (blockedNames.length > 0) {
+        showToast(`⚠️ Bỏ qua ${blockedNames.length} bạn đã đạt giới hạn ca/ngày.`, 'info');
+      }
       renderApp();
     }
 
@@ -5817,7 +5853,7 @@
           <div class="flex items-center justify-between gap-2">
             <div>
               <h4 class="font-display font-extrabold text-base text-amber-950">🏆 BXH ${gameNames[gameId] || ''}</h4>
-              <p class="text-[11px] font-bold text-stone-500">Chế độ: <strong>${diffLabels[difficulty] || difficulty}</strong> • Đua Top nhận thêm điểm Quý!</p>
+              <p class="text-[11px] font-bold text-stone-500">Chế độ: <strong>${diffLabels[difficulty] || difficulty}</strong> • Đua Top kỷ lục cửa hàng!</p>
             </div>
           </div>
 
@@ -5971,7 +6007,7 @@
       showToast(`🌽 Chúc mừng! Bạn nhận +${rewardCorn} Ngô từ ${gameNames[gameId] || 'Mini Game'} hôm nay!`, 'golden');
     }
 
-    // Mini Game 1: Gà Bay Vượt Ống (Delta-Time 60fps mượt tuyệt đối)
+    // Mini Game 1: Gà Bay Vượt Ống
     function initFlappyChickenGame(stage, diff) {
       const user = getCurrentUser();
       const pal = COLOR_PALETTE[(user && user.color) || 'default'] || COLOR_PALETTE.default;
@@ -6276,7 +6312,7 @@
       };
     }
 
-    // Mini Game 2: Nông Trại Kim Cương (Ngọc 3D Faceted + Tia Sét + Cầu Vồng)
+    // Mini Game 2: Nông Trại Kim Cương
     function initMatch3GemGame(stage, diff) {
       const GEM_TYPES = [
         { id: 'ruby', name: 'Hồng Ngọc', c1: '#fda4af', c2: '#e11d48', c3: '#881337' },
