@@ -470,6 +470,7 @@
     const cloudSyncState = {
       status: 'unconfigured',
       lastSyncAt: 0,
+      lastLocalMutationAt: 0,
       isPushing: false,
       isPulling: false,
       queuedPush: false,
@@ -752,12 +753,16 @@
       editingEotqRewards: false,
       editingFairnessRules: false,
       editingTargetShiftRewards: false,
+      editingSupportVoucherRewards: false,
       editingEggRewards: false,
       selectedEotmVoucherId: null,
       selectedEotqVoucherId: null,
       selectedTargetShiftUserIds: [],
       targetShiftSelectedShift: SHIFT_OPTIONS[0],
       tsUserSearch: '',
+      selectedSupportUserIds: [],
+      supportSelectedShift: SHIFT_OPTIONS[0],
+      supportUserSearch: '',
       eotmMonth: getMonthFromDate(getTodayISO()),
       eotqQuarter: getQuarterFromDate(getTodayISO()),
       attendancePeriod: getMonthFromDate(getTodayISO()),
@@ -805,7 +810,7 @@
     }
 
     function getVoucherExpiryMeta(vc) {
-      const hsdDays = Number(vc.hsdDays || ((vc.sourceType === 'eots' || vc.sourceType === 'target_shift') ? VOUCHER_HSD_7_DAYS : VOUCHER_HSD_30_DAYS));
+      const hsdDays = Number(vc.hsdDays || ((vc.sourceType === 'eots' || vc.sourceType === 'target_shift' || vc.sourceType === 'support_system') ? VOUCHER_HSD_7_DAYS : VOUCHER_HSD_30_DAYS));
       let issuedAt = Number(vc.issuedAt || 0);
       if (!issuedAt && vc.date) {
         const parsed = new Date(`${vc.date}T00:00:00`).getTime();
@@ -1307,6 +1312,12 @@
         { id: 'ts_3', category: 'Speed of Service', title: 'Tốc Độ Phục Vụ Chuẩn 100% Ca', defaultReward: 'Voucher Combo Tốc Độ (<30k)', defaultValueVnd: 29000, icon: '⚡' }
       ];
 
+      const supportVoucherTemplates = [
+        { id: 'sup_1', title: 'Ở Lại Support Giờ Cao Điểm', defaultReward: 'Voucher Support System: Combo Đồ Ăn/Uống (<30k)', defaultValueVnd: 29000, icon: '🤝' },
+        { id: 'sup_2', title: 'Hỗ Trợ Chuẩn Bị Quầy & Tiếp Nhận Hàng', defaultReward: 'Voucher Support System: Trà Sữa / Nước Size L (<25k)', defaultValueVnd: 25000, icon: '🧋' },
+        { id: 'sup_3', title: 'Hỗ Trợ Đồng Đội & Xử Lý Tình Huống Ca', defaultReward: 'Voucher Support System: Bánh Ngọt & Cà Phê (<28k)', defaultValueVnd: 28000, icon: '🌟' }
+      ];
+
       const cornLogs = [
         {
           id: 'cl_1',
@@ -1400,6 +1411,8 @@
         attendanceLogs: [],
         targetShiftTemplates,
         targetShiftLogs: [],
+        supportVoucherTemplates,
+        supportVoucherLogs: [],
         cornLogs,
         miniGameScores,
         miniGameDailyBonus: {},
@@ -1427,6 +1440,8 @@
       if (!st.crewMeetingSession) st.crewMeetingSession = sample.crewMeetingSession;
       if (!st.attendanceVoucherConfig) st.attendanceVoucherConfig = sample.attendanceVoucherConfig;
       if (!Array.isArray(st.targetShiftTemplates) || st.targetShiftTemplates.length === 0) st.targetShiftTemplates = [...sample.targetShiftTemplates];
+      if (!Array.isArray(st.supportVoucherTemplates) || st.supportVoucherTemplates.length === 0) st.supportVoucherTemplates = [...(sample.supportVoucherTemplates || [])];
+      if (!Array.isArray(st.supportVoucherLogs)) st.supportVoucherLogs = [];
       if (!Array.isArray(st.miniGameScores)) st.miniGameScores = [...(sample.miniGameScores || [])];
 
       (st.users || []).forEach(u => {
@@ -1437,7 +1452,7 @@
         if (!Array.isArray(u.vouchers)) u.vouchers = [];
         u.vouchers.forEach(vc => {
           if (!vc.hsdDays) {
-            vc.hsdDays = (vc.sourceType === 'eots' || vc.sourceType === 'target_shift') ? VOUCHER_HSD_7_DAYS : VOUCHER_HSD_30_DAYS;
+            vc.hsdDays = (vc.sourceType === 'eots' || vc.sourceType === 'target_shift' || vc.sourceType === 'support_system') ? VOUCHER_HSD_7_DAYS : VOUCHER_HSD_30_DAYS;
           }
           if (!vc.issuedAt) {
             const p = vc.date ? new Date(`${vc.date}T00:00:00`).getTime() : Date.now();
@@ -1478,6 +1493,9 @@
       if (appState) {
         appState.updatedAt = Date.now();
       }
+      if (pushOnline) {
+        cloudSyncState.lastLocalMutationAt = Date.now();
+      }
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
       } catch (e) {}
@@ -1494,7 +1512,7 @@
       if (cloudSyncState.pushTimer) clearTimeout(cloudSyncState.pushTimer);
       cloudSyncState.pushTimer = setTimeout(() => {
         flushCloudPush();
-      }, 350);
+      }, 280);
     }
 
     async function flushCloudPush(notify = false) {
@@ -1506,6 +1524,7 @@
       }
       cloudSyncState.isPushing = true;
       cloudSyncState.queuedPush = false;
+      cloudSyncState.lastLocalMutationAt = Date.now();
       cloudSyncState.status = 'syncing';
       renderHeaderUser();
 
@@ -1518,7 +1537,8 @@
         });
         cloudSyncState.status = 'synced';
         cloudSyncState.lastSyncAt = Date.now();
-        if (notify) showToast('☁️ Đã đẩy dữ liệu lên Google Sheets thành công!', 'success');
+        cloudSyncState.lastLocalMutationAt = Date.now();
+        if (notify) showToast('☁️ Đã đẩy & lưu dữ liệu mới lên Google Sheets!', 'success');
       } catch (e) {
         cloudSyncState.status = 'offline';
         if (notify) showToast('❌ Lỗi khi kết nối Google Sheets!', 'error');
@@ -1557,7 +1577,7 @@
       const user = appState.users.find(u => u.id === userId);
       if (!user) return;
       if (!Array.isArray(user.vouchers)) user.vouchers = [];
-      const hsdDays = Number(voucherData.hsdDays || ((voucherData.sourceType === 'eots' || voucherData.sourceType === 'target_shift') ? VOUCHER_HSD_7_DAYS : VOUCHER_HSD_30_DAYS));
+      const hsdDays = Number(voucherData.hsdDays || ((voucherData.sourceType === 'eots' || voucherData.sourceType === 'target_shift' || voucherData.sourceType === 'support_system') ? VOUCHER_HSD_7_DAYS : VOUCHER_HSD_30_DAYS));
       const issuedAt = Date.now();
       user.vouchers.push({
         id: 'vc_' + issuedAt + '_' + Math.floor(Math.random() * 1000),
@@ -2342,10 +2362,13 @@
       }
 
       const rm = ROLE_META[user.role] || ROLE_META.staff;
+      const syncTimeStr = cloudSyncState.lastSyncAt
+        ? new Date(cloudSyncState.lastSyncAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        : '';
       const cloudBadge = cloudSyncState.status === 'synced'
-        ? `<span class="px-2.5 py-1 rounded-full text-[11px] font-black bg-emerald-100 text-emerald-900 border border-emerald-300">☁️ Online</span>`
+        ? `<button type="button" onclick="syncFromGoogleSheets(false)" title="Bấm để cập nhật dữ liệu mới nhất ngay lập tức" class="px-2.5 py-1 rounded-full text-[11px] font-black bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border border-emerald-300 transition">☁️ Online${syncTimeStr ? ` • ${syncTimeStr}` : ''} 🔄</button>`
         : cloudSyncState.status === 'syncing'
-        ? `<span class="px-2.5 py-1 rounded-full text-[11px] font-black bg-sky-100 text-sky-900 border border-sky-300">🔄 Đang đồng bộ</span>`
+        ? `<span class="px-2.5 py-1 rounded-full text-[11px] font-black bg-sky-100 text-sky-900 border border-sky-300">🔄 Đang lưu &amp; đồng bộ...</span>`
         : '';
 
       area.innerHTML = `
@@ -4734,7 +4757,160 @@
       renderApp();
     }
 
-    // ==================== TAB 4: TARGET SHIFT (CHỌN NHIỀU NV • TỐI ĐA 2 LẦN/NGÀY • HSD 7 NGÀY) ====================
+    // ==================== TAB 4: TARGET SHIFT & SUPPORT SYSTEM VOUCHER ====================
+    function buildSupportVoucherEditorHTML(templates) {
+      const list = Array.isArray(templates) ? templates : [];
+      return `
+        <div class="p-4 sm:p-5 rounded-3xl bg-purple-50/95 border-2 border-purple-400 shadow-inner space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 class="font-display font-extrabold text-base text-purple-950">🤝 Chỉnh Sửa Phần Thưởng Voucher Support System (Admin &amp; CHT)</h4>
+              <p class="text-[11px] font-semibold text-stone-600">Chỉnh tên hạng mục Support System, tên Voucher đổi đồ ăn/uống (⏳ HSD 7 ngày) &amp; hạn mức tiền tối đa</p>
+            </div>
+            <button type="button" onclick="toggleSupportVoucherEditor(false)"
+              class="px-2.5 py-1 rounded-xl bg-white border border-stone-300 text-stone-700 font-black text-xs hover:bg-stone-100">
+              ✕ Đóng
+            </button>
+          </div>
+
+          <div class="space-y-2.5">
+            ${list.map((t, idx) => `
+              <div data-sup-row="1" data-sup-id="${escapeHTML(t.id || ('sup_' + idx))}"
+                class="p-3 rounded-2xl bg-white border border-purple-200 space-y-2">
+                <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                  <input type="text" data-sup-field="icon" value="${escapeHTML(t.icon || '🤝')}" maxlength="4"
+                    class="w-12 text-center bg-purple-50 border border-purple-300 rounded-xl py-1.5 text-sm font-black" title="Biểu tượng Emoji" />
+                  <input type="text" data-sup-field="title" value="${escapeHTML(t.title || '')}" placeholder="Tên lý do / hạng mục Support System..."
+                    class="flex-1 min-w-[200px] bg-purple-50/60 border border-purple-300 rounded-xl px-3 py-1.5 text-xs font-extrabold text-purple-950" />
+                  ${list.length > 1 ? `
+                    <button type="button" onclick="removeSupportVoucherTemplateItem(${idx})"
+                      class="px-2.5 py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 font-black text-xs" title="Xóa hạng mục này">
+                      🗑️
+                    </button>
+                  ` : ''}
+                </div>
+                <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 pl-0 sm:pl-14">
+                  <span class="text-[11px] font-bold text-stone-500 whitespace-nowrap">🎁 Voucher:</span>
+                  <input type="text" data-sup-field="defaultReward" value="${escapeHTML(t.defaultReward || '')}" placeholder="Tên Voucher Support System..."
+                    class="flex-1 min-w-[200px] bg-rose-50/50 border border-rose-200 rounded-xl px-3 py-1.5 text-xs font-extrabold text-rose-950" />
+                  <div class="flex items-center gap-1">
+                    <span class="text-[11px] font-bold text-stone-500 whitespace-nowrap">Dưới:</span>
+                    <input type="number" data-sup-field="defaultValueVnd" value="${Number(t.defaultValueVnd || 28000)}" min="1000" step="1000"
+                      class="w-28 bg-rose-50 border border-rose-300 rounded-xl px-2.5 py-1.5 text-xs font-black text-rose-950" title="Hạn mức VNĐ" />
+                    <span class="text-[11px] font-black text-stone-600">đ</span>
+                  </div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <button type="button" onclick="addSupportVoucherTemplateItem()"
+              class="px-3.5 py-2 rounded-xl bg-white hover:bg-purple-100 text-purple-950 border border-purple-400 font-black text-xs">
+              ➕ Thêm Mức Thưởng Support Mới
+            </button>
+            <button type="button" onclick="saveSupportVoucherTemplates()"
+              class="px-4 py-2 rounded-xl bg-gradient-to-r from-purple-700 to-indigo-700 hover:from-purple-800 hover:to-indigo-800 text-white font-black text-xs shadow">
+              💾 Lưu Phần Thưởng Support &amp; Đồng Bộ
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    function toggleSupportVoucherEditor(forceVal = null) {
+      if (!hasFullControl(getCurrentUser())) {
+        showToast('Chỉ Admin hoặc Cửa Hàng Trưởng (CHT) mới có quyền chỉnh sửa phần thưởng Support System!', 'error');
+        return;
+      }
+      uiState.editingSupportVoucherRewards = forceVal !== null ? forceVal : !uiState.editingSupportVoucherRewards;
+      renderApp();
+    }
+
+    function syncDraftSupportVoucherFromDOM() {
+      const rows = Array.from(document.querySelectorAll('[data-sup-row="1"]'));
+      if (rows.length === 0) return null;
+      return rows.map((row, idx) => {
+        const id = row.getAttribute('data-sup-id') || `sup_${Date.now()}_${idx}`;
+        const icon = (row.querySelector('[data-sup-field="icon"]')?.value || '🤝').trim() || '🤝';
+        const title = (row.querySelector('[data-sup-field="title"]')?.value || '').trim();
+        const defaultReward = (row.querySelector('[data-sup-field="defaultReward"]')?.value || '').trim();
+        const defaultValueVnd = Math.max(1000, Number(row.querySelector('[data-sup-field="defaultValueVnd"]')?.value) || 28000);
+        return { id, icon, title, defaultReward, defaultValueVnd };
+      });
+    }
+
+    function addSupportVoucherTemplateItem() {
+      if (!hasFullControl(getCurrentUser())) return;
+      const draft = syncDraftSupportVoucherFromDOM();
+      const baseList = draft && draft.length > 0 ? draft : [...(appState.supportVoucherTemplates || [])];
+      baseList.push({
+        id: 'sup_' + Date.now(),
+        icon: '🤝',
+        title: 'Hỗ Trợ Vận Hành Ca Xuất Sắc',
+        defaultReward: 'Voucher Support System: Phần Ăn/Uống Tự Chọn (<30k)',
+        defaultValueVnd: 30000
+      });
+      appState.supportVoucherTemplates = baseList;
+      renderApp();
+    }
+
+    function removeSupportVoucherTemplateItem(rowIndex) {
+      if (!hasFullControl(getCurrentUser())) return;
+      const draft = syncDraftSupportVoucherFromDOM();
+      const baseList = draft && draft.length > 0 ? draft : [...(appState.supportVoucherTemplates || [])];
+      if (baseList.length <= 1) {
+        showToast('Cần giữ lại ít nhất 1 mức phần thưởng Support System!', 'error');
+        return;
+      }
+      baseList.splice(rowIndex, 1);
+      appState.supportVoucherTemplates = baseList;
+      renderApp();
+    }
+
+    function saveSupportVoucherTemplates() {
+      if (!hasFullControl(getCurrentUser())) return;
+      const draft = syncDraftSupportVoucherFromDOM();
+      const parsed = (draft || []).filter(t => t.title.length > 0 && t.defaultReward.length > 0);
+      if (parsed.length === 0) {
+        showToast('Vui lòng nhập đầy đủ tên hạng mục Support và tên Voucher!', 'error');
+        return;
+      }
+      appState.supportVoucherTemplates = parsed;
+      uiState.editingSupportVoucherRewards = false;
+      saveState(true);
+      playFarmSound('collect');
+      showToast('✅ Đã lưu & đồng bộ phần thưởng Support System lên Google Sheets!', 'success');
+      renderApp();
+    }
+
+    function toggleSupportVoucherUser(userId, isChecked) {
+      const set = new Set(uiState.selectedSupportUserIds || []);
+      if (isChecked) set.add(userId);
+      else set.delete(userId);
+      uiState.selectedSupportUserIds = Array.from(set);
+      renderApp();
+    }
+
+    function toggleAllSupportVoucherUsers(selectAll) {
+      if (!selectAll) {
+        uiState.selectedSupportUserIds = [];
+        renderApp();
+        return;
+      }
+      const kw = (uiState.supportUserSearch || '').trim().toLowerCase();
+      const crewList = (appState.users || []).filter(u => u.active && isCrewGroup(u.role) && (
+        !kw ||
+        String(u.name || '').toLowerCase().includes(kw) ||
+        String(u.code || '').toLowerCase().includes(kw) ||
+        String(u.englishName || '').toLowerCase().includes(kw)
+      ));
+      const set = new Set(uiState.selectedSupportUserIds || []);
+      crewList.forEach(u => set.add(u.id));
+      uiState.selectedSupportUserIds = Array.from(set);
+      renderApp();
+    }
+
     function buildTargetShiftEditorHTML(templates) {
       const list = Array.isArray(templates) ? templates : [];
       return `
@@ -4959,47 +5135,83 @@
       const selectedCount = selectedSet.size;
 
       const templates = appState.targetShiftTemplates || [];
+      const supportTemplates = appState.supportVoucherTemplates || [];
+      const supKw = (uiState.supportUserSearch || '').trim().toLowerCase();
+      const filteredSupportCrew = crewList.filter(u =>
+        !supKw ||
+        String(u.name || '').toLowerCase().includes(supKw) ||
+        String(u.code || '').toLowerCase().includes(supKw) ||
+        String(u.englishName || '').toLowerCase().includes(supKw)
+      );
+      const selectedSupportSet = new Set(
+        (uiState.selectedSupportUserIds || []).filter(id => crewList.some(u => u.id === id))
+      );
+      const selectedSupportCount = selectedSupportSet.size;
+      const supportShift = uiState.supportSelectedShift || SHIFT_OPTIONS[0];
+
       const myVouchers = (user.vouchers || []).slice().reverse();
-      const recentLogs = (appState.targetShiftLogs || []).slice().reverse().slice(0, 12);
+      const recentLogs = (appState.targetShiftLogs || []).slice().reverse().slice(0, 10);
+      const recentSupportLogs = (appState.supportVoucherLogs || []).slice().reverse().slice(0, 10);
 
       return `
         <div class="space-y-4">
           ${hasFullControl(user) && uiState.editingTargetShiftRewards ? buildTargetShiftEditorHTML(templates) : ''}
+          ${hasFullControl(user) && uiState.editingSupportVoucherRewards ? buildSupportVoucherEditorHTML(supportTemplates) : ''}
 
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div class="lg:col-span-6 bg-white rounded-3xl p-5 border-2 border-rose-200 shadow-sm space-y-3">
-              <div class="flex items-center justify-between">
-                <h3 class="font-display font-extrabold text-lg text-rose-950">🎟️ Ví Voucher Cá Nhân (Theo Dõi Hạn Sử Dụng)</h3>
-                <button type="button" onclick="switchTab('rewards')" class="px-3 py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-900 font-black text-xs">
-                  🛍️ Sang Đổi Quà →
-                </button>
-              </div>
-              ${myVouchers.length === 0 ? `<p class="text-xs text-stone-500">Ví Voucher hiện đang trống. Hãy hoàn thành EOTS, Chuyên cần hoặc Target Shift để nhận Voucher nhé!</p>` : `
-                <div class="space-y-2">
-                  ${myVouchers.map(v => {
-                    const exp = getVoucherExpiryMeta(v);
-                    const isUsable = v.status === 'available' && !exp.isExpired;
-                    return `
-                      <div class="p-3 rounded-2xl border ${isUsable ? 'bg-gradient-to-r from-rose-50 to-amber-50 border-rose-300' : 'bg-stone-50 border-stone-200 opacity-75'} flex items-center justify-between gap-2">
-                        <div>
-                          <div class="text-xs font-black text-rose-950">${escapeHTML(v.title)} ${v.valueVnd > 0 ? `<span class="text-rose-700">(Đổi món dưới ${formatVND(v.valueVnd)})</span>` : ''}</div>
-                          <div class="text-[11px] font-bold text-stone-600">${escapeHTML(v.sourceLabel)} • ${formatDateVN(v.date)}</div>
-                          <div class="text-[10px] font-extrabold ${exp.isExpired ? 'text-rose-700' : 'text-amber-800'}">
-                            ⏳ HSD ${exp.hsdDays} ngày (Hết hạn: ${exp.expiresDateStr} • ${exp.isExpired ? 'Đã hết hạn' : `Còn ${exp.daysLeft} ngày`})
-                          </div>
-                        </div>
-                        <span class="px-2.5 py-1 rounded-xl text-[10px] font-black shrink-0 ${isUsable ? 'bg-emerald-600 text-white' : exp.isExpired ? 'bg-rose-200 text-rose-900' : 'bg-stone-200 text-stone-600'}">
-                          ${v.status === 'used' ? 'Đã dùng' : v.status === 'pending' ? 'Chờ duyệt' : exp.isExpired ? 'Hết hạn' : 'Sẵn sàng'}
-                        </span>
-                      </div>
-                    `;
-                  }).join('')}
+            <div class="lg:col-span-6 space-y-4">
+              <div class="bg-white rounded-3xl p-5 border-2 border-rose-200 shadow-sm space-y-3">
+                <div class="flex items-center justify-between">
+                  <h3 class="font-display font-extrabold text-lg text-rose-950">🎟️ Ví Voucher Cá Nhân (Theo Dõi Hạn Sử Dụng)</h3>
+                  <button type="button" onclick="switchTab('rewards')" class="px-3 py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-900 font-black text-xs">
+                    🛍️ Sang Đổi Quà →
+                  </button>
                 </div>
-              `}
+                ${myVouchers.length === 0 ? `<p class="text-xs text-stone-500">Ví Voucher hiện đang trống. Hãy hoàn thành EOTS, Chuyên cần, Target Shift hoặc Support System để nhận Voucher nhé!</p>` : `
+                  <div class="space-y-2">
+                    ${myVouchers.map(v => {
+                      const exp = getVoucherExpiryMeta(v);
+                      const isUsable = v.status === 'available' && !exp.isExpired;
+                      return `
+                        <div class="p-3 rounded-2xl border ${isUsable ? 'bg-gradient-to-r from-rose-50 to-amber-50 border-rose-300' : 'bg-stone-50 border-stone-200 opacity-75'} flex items-center justify-between gap-2">
+                          <div>
+                            <div class="text-xs font-black text-rose-950">${escapeHTML(v.title)} ${v.valueVnd > 0 ? `<span class="text-rose-700">(Đổi món dưới ${formatVND(v.valueVnd)})</span>` : ''}</div>
+                            <div class="text-[11px] font-bold text-stone-600">${escapeHTML(v.sourceLabel)} • ${formatDateVN(v.date)}</div>
+                            <div class="text-[10px] font-extrabold ${exp.isExpired ? 'text-rose-700' : 'text-amber-800'}">
+                              ⏳ HSD ${exp.hsdDays} ngày (Hết hạn: ${exp.expiresDateStr} • ${exp.isExpired ? 'Đã hết hạn' : `Còn ${exp.daysLeft} ngày`})
+                            </div>
+                          </div>
+                          <span class="px-2.5 py-1 rounded-xl text-[10px] font-black shrink-0 ${isUsable ? 'bg-emerald-600 text-white' : exp.isExpired ? 'bg-rose-200 text-rose-900' : 'bg-stone-200 text-stone-600'}">
+                            ${v.status === 'used' ? 'Đã dùng' : v.status === 'pending' ? 'Chờ duyệt' : exp.isExpired ? 'Hết hạn' : 'Sẵn sàng'}
+                          </span>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                `}
+              </div>
+
+              <div class="bg-white rounded-3xl p-5 border-2 border-purple-200 shadow-sm space-y-2">
+                <h4 class="font-display font-extrabold text-base text-purple-950">📜 Lịch Sử Trao Voucher Support System Gần Đây</h4>
+                ${recentSupportLogs.length === 0 ? `<p class="text-xs text-stone-500">Chưa có lượt trao Voucher Support System nào.</p>` : `
+                  <div class="space-y-1.5">
+                    ${recentSupportLogs.map(l => `
+                      <div class="p-2.5 rounded-2xl bg-purple-50/70 border border-purple-200 text-xs flex items-center justify-between gap-2">
+                        <div>
+                          <strong>${escapeHTML(l.userName)}</strong> nhận <strong>${escapeHTML(l.rewardTitle)}</strong>
+                          <span class="text-[10px] text-stone-600 block">${escapeHTML(l.reasonLabel || '')} • ${escapeHTML(l.shiftLabel)} • ${formatDateVN(l.date)} • ⏳ HSD 7 ngày</span>
+                        </div>
+                        <span class="font-black text-purple-800 shrink-0">Dưới ${formatVND(l.valueVnd)}</span>
+                      </div>
+                    `).join('')}
+                  </div>
+                `}
+              </div>
             </div>
 
             <div class="lg:col-span-6 space-y-4">
               ${isManagerOrAbove(user) ? `
+                <!-- 1. Khung Trao Thưởng Target Shift -->
                 <div class="bg-white rounded-3xl p-5 border-2 border-amber-300 shadow-sm space-y-3">
                   <div class="flex flex-wrap items-center justify-between gap-2">
                     <h3 class="font-display font-extrabold text-lg text-amber-950">🎯 Trao Thưởng Target Shift (⏳ HSD 7 Ngày)</h3>
@@ -5081,6 +5293,86 @@
                     <button type="submit" ${selectedCount === 0 ? 'disabled' : ''}
                       class="w-full py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-600 disabled:opacity-45 text-white font-black text-xs shadow">
                       🎯 Phát Voucher Target Shift Cho ${selectedCount} Nhân Viên (HSD 7 Ngày)
+                    </button>
+                  </form>
+                </div>
+
+                <!-- 2. Khung Trao Voucher Support System Cho Crew & Crew Trainer -->
+                <div class="bg-white rounded-3xl p-5 border-2 border-purple-300 shadow-sm space-y-3">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 class="font-display font-extrabold text-lg text-purple-950">🤝 Trao Voucher Support System (Reward Crew &amp; CT)</h3>
+                      <p class="text-[11px] font-semibold text-stone-500">Quản lý thưởng trực tiếp Voucher cho Crew &amp; Crew Trainer tích cực hỗ trợ hệ thống &amp; đồng đội</p>
+                    </div>
+                    ${hasFullControl(user) ? `
+                      <button type="button" onclick="toggleSupportVoucherEditor()"
+                        class="px-2.5 py-1 rounded-xl bg-purple-100 hover:bg-purple-200 text-purple-950 font-black text-[11px]">
+                        ✏️ Sửa phần thưởng Support
+                      </button>
+                    ` : ''}
+                  </div>
+
+                  <form onsubmit="submitSupportSystemVoucher(event)" class="space-y-3">
+                    <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                      <div class="sm:col-span-8">
+                        <label class="block text-[11px] font-extrabold text-purple-950 mb-1">Chọn hạng mục Support System *</label>
+                        <select id="supTemplateSelect" class="w-full bg-purple-50 border border-purple-300 rounded-xl px-3 py-2 text-xs font-extrabold text-purple-950">
+                          ${supportTemplates.map(t => `<option value="${t.id}">${t.icon} ${escapeHTML(t.title)} — ${escapeHTML(t.defaultReward)} (Dưới ${formatVND(t.defaultValueVnd)})</option>`).join('')}
+                        </select>
+                      </div>
+                      <div class="sm:col-span-4">
+                        <label class="block text-[11px] font-extrabold text-purple-950 mb-1">Ca làm việc *</label>
+                        <select id="supShiftInput" onchange="uiState.supportSelectedShift=this.value;"
+                          class="w-full bg-purple-50 border border-purple-300 rounded-xl px-3 py-2 text-xs font-black text-purple-950">
+                          ${SHIFT_OPTIONS.map(s => `<option value="${s}" ${supportShift === s ? 'selected' : ''}>${s}</option>`).join('')}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label class="block text-[11px] font-extrabold text-purple-950 mb-1">Ghi chú khen ngợi thêm (tùy chọn)</label>
+                      <input type="text" id="supCustomNoteInput" placeholder="VD: Ở lại support đóng quầy / hỗ trợ bếp giờ cao điểm..."
+                        class="w-full bg-white border border-purple-200 rounded-xl px-3 py-1.5 text-xs font-semibold" />
+                    </div>
+
+                    <div class="p-3 rounded-2xl bg-purple-50/70 border border-purple-200 space-y-2">
+                      <div class="flex flex-wrap items-center justify-between gap-1.5">
+                        <span class="text-[11px] font-extrabold text-purple-950">
+                          👥 Chọn Crew &amp; Crew Trainer nhận thưởng (<strong class="text-rose-700">Đã chọn ${selectedSupportCount}</strong>):
+                        </span>
+                        <div class="flex items-center gap-1">
+                          <button type="button" onclick="toggleAllSupportVoucherUsers(true)" class="px-2.5 py-1 rounded-lg bg-purple-200 hover:bg-purple-300 text-purple-950 font-black text-[10px]">
+                            Chọn tất cả
+                          </button>
+                          <button type="button" onclick="toggleAllSupportVoucherUsers(false)" class="px-2.5 py-1 rounded-lg bg-stone-200 hover:bg-stone-300 text-stone-700 font-black text-[10px]">
+                            Bỏ chọn
+                          </button>
+                        </div>
+                      </div>
+
+                      <input type="text" value="${escapeHTML(uiState.supportUserSearch)}" oninput="uiState.supportUserSearch=this.value; renderApp();"
+                        placeholder="🔍 Tìm nhanh tên hoặc mã Crew / CT..." class="w-full bg-white border border-purple-300 rounded-xl px-3 py-1.5 text-xs font-bold" />
+
+                      <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-40 overflow-y-auto pr-1">
+                        ${filteredSupportCrew.map(u => {
+                          const isChecked = selectedSupportSet.has(u.id);
+                          const rm = ROLE_META[u.role] || ROLE_META.staff;
+                          return `
+                            <label class="flex items-center gap-2 px-2.5 py-2 rounded-xl border transition cursor-pointer ${isChecked ? 'bg-purple-200/80 border-purple-500 text-purple-950' : 'bg-white border-stone-200 hover:bg-purple-50 text-stone-700'}">
+                              <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleSupportVoucherUser('${u.id}', this.checked)" class="w-4 h-4 accent-purple-600 shrink-0" />
+                              <div class="min-w-0 flex-1">
+                                <div class="text-xs font-black truncate">${escapeHTML(u.name)}</div>
+                                <div class="text-[10px] font-bold text-stone-500 truncate">${escapeHTML(u.code)} • ${rm.short}</div>
+                              </div>
+                            </label>
+                          `;
+                        }).join('')}
+                      </div>
+                    </div>
+
+                    <button type="submit" ${selectedSupportCount === 0 ? 'disabled' : ''}
+                      class="w-full py-2.5 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 disabled:opacity-45 text-white font-black text-xs shadow">
+                      🤝 Phát Voucher Support System Cho ${selectedSupportCount} Crew/CT (HSD 7 Ngày)
                     </button>
                   </form>
                 </div>
@@ -5174,6 +5466,62 @@
       if (blockedNames.length > 0) {
         showToast(`⚠️ Bỏ qua ${blockedNames.length} bạn đã đạt giới hạn ca/ngày.`, 'info');
       }
+      renderApp();
+    }
+
+    function submitSupportSystemVoucher(e) {
+      e.preventDefault();
+      const currentUser = getCurrentUser();
+      if (!isManagerOrAbove(currentUser)) return;
+      const tplId = document.getElementById('supTemplateSelect')?.value;
+      const shiftLabel = document.getElementById('supShiftInput')?.value || uiState.supportSelectedShift || SHIFT_OPTIONS[0];
+      const customNote = (document.getElementById('supCustomNoteInput')?.value || '').trim();
+      const selectedIds = Array.from(new Set(uiState.selectedSupportUserIds || []));
+
+      const tpl = (appState.supportVoucherTemplates || []).find(t => t.id === tplId);
+      const targets = (appState.users || []).filter(u => u.active && isCrewGroup(u.role) && selectedIds.includes(u.id));
+      if (!tpl || targets.length === 0) {
+        showToast('Vui lòng tick chọn ít nhất 1 Crew hoặc Crew Trainer để trao Voucher Support System!', 'error');
+        return;
+      }
+
+      const today = getTodayISO();
+      const reasonLabel = customNote ? `${tpl.title} (${customNote})` : tpl.title;
+      if (!Array.isArray(appState.supportVoucherLogs)) appState.supportVoucherLogs = [];
+
+      targets.forEach((target, idx) => {
+        grantVoucherToUser(target.id, {
+          title: tpl.defaultReward,
+          valueVnd: tpl.defaultValueVnd,
+          sourceType: 'support_system',
+          sourceLabel: `Support System: ${reasonLabel} (${shiftLabel})`,
+          date: today,
+          shiftLabel,
+          hsdDays: VOUCHER_HSD_7_DAYS,
+          confirmedBy: currentUser.name
+        });
+
+        appState.supportVoucherLogs.push({
+          id: 'suplog_' + Date.now() + '_' + idx,
+          userId: target.id,
+          userName: target.name,
+          userCode: target.code,
+          reasonLabel,
+          rewardTitle: tpl.defaultReward,
+          valueVnd: tpl.defaultValueVnd,
+          shiftLabel,
+          date: today,
+          confirmedBy: currentUser.name
+        });
+      });
+
+      uiState.selectedSupportUserIds = [];
+      saveState(true);
+      playFarmSound('golden');
+      const namesPreview = targets.length <= 3
+        ? targets.map(t => t.englishName || t.name).join(', ')
+        : `${targets.length} Crew/Trainer`;
+      showToast(`🤝 Đã trao "${tpl.defaultReward}" (${shiftLabel} • ⏳ HSD 7 ngày) cho ${namesPreview}!`, 'golden');
       renderApp();
     }
 
@@ -7622,6 +7970,7 @@
       appState.eotqLogs = (appState.eotqLogs || []).filter(x => x.userId !== userId);
       appState.attendanceLogs = (appState.attendanceLogs || []).filter(x => x.userId !== userId);
       appState.targetShiftLogs = (appState.targetShiftLogs || []).filter(x => x.userId !== userId);
+      appState.supportVoucherLogs = (appState.supportVoucherLogs || []).filter(x => x.userId !== userId);
       appState.cornLogs = (appState.cornLogs || []).filter(x => x.userId !== userId);
       appState.redemptions = (appState.redemptions || []).filter(x => x.userId !== userId);
       appState.miniGameScores = (appState.miniGameScores || []).filter(x => x.userId !== userId);
@@ -7817,6 +8166,7 @@ function doPost(e) {
           incoming.eotqLogs = mergeById(existing.eotqLogs, incoming.eotqLogs);
           incoming.attendanceLogs = mergeById(existing.attendanceLogs, incoming.attendanceLogs);
           incoming.targetShiftLogs = mergeById(existing.targetShiftLogs, incoming.targetShiftLogs);
+          incoming.supportVoucherLogs = mergeById(existing.supportVoucherLogs, incoming.supportVoucherLogs);
           incoming.cornLogs = mergeById(existing.cornLogs, incoming.cornLogs);
           incoming.redemptions = mergeById(existing.redemptions, incoming.redemptions);
           incoming.miniGameScores = mergeById(existing.miniGameScores, incoming.miniGameScores);
@@ -7881,16 +8231,17 @@ function doPost(e) {
       if (!st) return '';
       try {
         return JSON.stringify({
-          u: (st.users || []).map(x => [x.id, x.role, x.workType, x.active, x.eggs, x.corn, x.color, x.chickenName, x.equipped, (x.vouchers || []).length, x.chickenLevelResetAt || 0]),
+          u: (st.users || []).map(x => [x.id, x.role, x.workType, x.active, x.eggs, x.corn, x.color, x.chickenName, x.equipped, (x.vouchers || []).map(v => [v.id, v.status, v.title, v.valueVnd]), x.chickenLevelResetAt || 0]),
           ev: (st.evaluations || []).length,
           sc: st.shiftCriteria,
           fc: st.fairnessConfig,
-          cat: [st.eotsCatalog, st.eotmConfig, st.eotmCatalog, st.eotqConfig, st.eotqCatalog, st.attendanceVoucherConfig, st.targetShiftTemplates, st.rewards],
+          cat: [st.eotsCatalog, st.eotmConfig, st.eotmCatalog, st.eotqConfig, st.eotqCatalog, st.attendanceVoucherConfig, st.targetShiftTemplates, st.supportVoucherTemplates, st.rewards],
           eo1: (st.eotsLogs || []).length,
           eo2: (st.eotmVotes || []).length + ':' + (st.eotmLogs || []).length,
           eo3: (st.eotqVotes || []).length + ':' + (st.eotqLogs || []).length,
           att: (st.attendanceLogs || []).length,
           ts: (st.targetShiftLogs || []).length,
+          sup: (st.supportVoucherLogs || []).length,
           rd: (st.redemptions || []).map(r => [r.id, r.status]),
           mg: (st.miniGameScores || []).map(m => [m.id, m.score]),
           hof: (st.hallOfFame || []).length,
@@ -7918,7 +8269,20 @@ function doPost(e) {
     }
 
     function isPlayingSoloMiniGame() {
-      return uiState.activeTab === 'minigames' && uiState.activeMiniGame !== 'live_quiz';
+      return Boolean(mgSession.active) || (uiState.activeTab === 'minigames' && uiState.activeMiniGame !== 'live_quiz');
+    }
+
+    function isEditingAnyInlineForm() {
+      return Boolean(
+        uiState.editingShiftCriteria ||
+        uiState.editingEotsRewards ||
+        uiState.editingEotmRewards ||
+        uiState.editingEotqRewards ||
+        uiState.editingFairnessRules ||
+        uiState.editingTargetShiftRewards ||
+        uiState.editingSupportVoucherRewards ||
+        uiState.editingEggRewards
+      );
     }
 
     async function syncFromGoogleSheets(silent = false) {
@@ -7930,6 +8294,11 @@ function doPost(e) {
       if (silent && isPlayingSoloMiniGame()) return;
       if (cloudSyncState.isPulling) return;
       if (silent && (cloudSyncState.isPushing || cloudSyncState.queuedPush)) return;
+
+      // Bảo vệ dữ liệu vừa chỉnh sửa/trao thưởng trong 8.5 giây khỏi bị bản ghi cũ trên Cloud ghi đè ngược
+      const msSinceLocalMutation = Date.now() - Number(cloudSyncState.lastLocalMutationAt || 0);
+      if (silent && msSinceLocalMutation < 8500) return;
+
       cloudSyncState.isPulling = true;
       if (!silent) {
         cloudSyncState.status = 'syncing';
@@ -7938,29 +8307,40 @@ function doPost(e) {
 
       try {
         const beforeSig = getStateSyncFingerprint(appState);
-        const res = await fetch(url);
+        const fetchUrl = url + (url.includes('?') ? '&' : '?') + '_ts=' + Date.now();
+        const res = await fetch(fetchUrl, { cache: 'no-store' });
         const data = await res.json();
+
+        // Nếu vẫn đang có thao tác lưu cục bộ mới hơn thì bỏ qua payload cũ
+        if (silent && (cloudSyncState.isPushing || cloudSyncState.queuedPush || (Date.now() - Number(cloudSyncState.lastLocalMutationAt || 0) < 8500))) {
+          return;
+        }
+
         if (data && Array.isArray(data.users) && data.users.length > 0) {
+          const remoteTs = Number(data.updatedAt || data.serverSavedAt || 0);
+          const localTs = Number((appState && appState.updatedAt) || 0);
+
+          // Nếu dữ liệu trên Google Sheets cũ hơn dữ liệu cục bộ, đẩy ngược bản mới lên thay vì reset về bản cũ
+          if (silent && localTs > 0 && remoteTs > 0 && remoteTs < localTs) {
+            queueCloudPush();
+            return;
+          }
+
           appState = normalizeAppState(Object.assign({}, appState, data), appState);
           saveState(false);
           const afterSig = getStateSyncFingerprint(appState);
           if (!silent) {
-            showToast('⬇️ Đã tải dữ liệu mới nhất từ Google Sheets!', 'success');
+            showToast('⬇️ Đã cập nhật dữ liệu mới nhất từ Google Sheets!', 'success');
             renderApp();
           } else if (
             beforeSig !== afterSig &&
             !isUserTypingInForm() &&
             !isAnyModalOpen() &&
             !isPlayingSoloMiniGame() &&
-            !uiState.editingShiftCriteria &&
-            !uiState.editingEotsRewards &&
-            !uiState.editingEotmRewards &&
-            !uiState.editingEotqRewards &&
-            !uiState.editingFairnessRules &&
-            !uiState.editingTargetShiftRewards &&
-            !uiState.editingEggRewards
+            !isEditingAnyInlineForm()
           ) {
             renderApp();
+            showToast('🔄 Dữ liệu cửa hàng vừa được đồng bộ mới nhất!', 'info');
           }
         }
         cloudSyncState.status = 'synced';
@@ -8159,14 +8539,14 @@ function doPost(e) {
       if (document.hidden || isPlayingSoloMiniGame()) return;
       bgPullCounter++;
       const inLiveQuiz = uiState.activeTab === 'minigames' && uiState.activeMiniGame === 'live_quiz';
-      if (inLiveQuiz || bgPullCounter >= 6) {
+      if (inLiveQuiz || bgPullCounter >= 2) {
         bgPullCounter = 0;
         syncFromGoogleSheets(true);
       }
     }, 2500);
 
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && appState && getCurrentUser() && getGasUrl()) {
+      if (!document.hidden && appState && getCurrentUser() && getGasUrl() && !isPlayingSoloMiniGame()) {
         syncFromGoogleSheets(true);
       }
     });
